@@ -28,6 +28,34 @@ export interface CopelOutage {
 	statusEquipe: string;
 	qtdConsumidores: number;
 	equipeId: string;
+	/** Coordenadas geográficas publicadas pela Copel (mapa_poligonos_data). */
+	latitude?: number | null;
+	longitude?: number | null;
+	/** Indica se há NDS / evento confirmado pela distribuidora. */
+	temNds?: boolean;
+}
+
+/**
+ * Resumo operacional publicado pelo painel RN 1.137 da Copel
+ * (`mapa_poligonos_data.equipes` + `contingencia_copel`).
+ */
+export interface CopelOperationSummary {
+	/** Equipes operacionais em campo atribuídas ao município monitorado. */
+	equipesMunicipio: number;
+	/** Códigos únicos das equipes em campo no município (ex.: PG152, PG403). */
+	equipesCodigos: string[];
+	/** Total de equipes em campo em toda a área de concessão (Paraná). */
+	equipesParana: number;
+	/** Média de equipes logadas nas últimas 24 h (Paraná). */
+	mediaEquipes24h: number;
+	/** Pico simultâneo de equipes nas últimas 24 h (Paraná). */
+	picoEquipes24h: number;
+	/** Estágio operacional do plano de contingência (Normal, Atenção, Alerta, Emergência). */
+	estagioOperacao: string;
+	/** Nível bruto da API contingencia_copel (branco, verde, amarelo, laranja, marrom). */
+	nivelContingencia: string;
+	/** Timestamp retornado por contingencia_copel (quando disponível). */
+	atualizacaoContingencia?: string | null;
 }
 
 // =================== Sanepar ===================

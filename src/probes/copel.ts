@@ -1,13 +1,39 @@
 import { logger } from "../logger.js";
 import { type EventTracker, makeHash } from "../state.js";
-import type { CopelOutage } from "../types.js";
+import type { CopelOperationSummary, CopelOutage } from "../types.js";
 
 function normalizeString(str: string): string {
 	return str
 		.normalize("NFD")
 		.replace(/[\u0300-\u036f]/g, "")
 		.toUpperCase()
-		.trim();
+		.replace(/['´`-]/g, "")
+		.trim()
+		.replace(/\s+/g, " ");
+}
+
+function parseCoord(val: unknown): number | null {
+	if (val === null || val === undefined || val === "") return null;
+	const n = Number(val);
+	if (!Number.isFinite(n) || n === 0) return null;
+	return n;
+}
+
+const ESTAGIO_POR_NIVEL: Record<string, string> = {
+	branco: "Normal",
+	verde: "Normal",
+	normal: "Normal",
+	amarelo: "Atenção",
+	laranja: "Alerta",
+	vermelho: "Normal",
+	marrom: "Emergência",
+};
+
+interface RawCopelEquipe {
+	cod_equipe?: string;
+	municipio?: string;
+	municipios?: string[];
+	bsc?: string;
 }
 
 export interface CopelCheckResult {
@@ -20,6 +46,50 @@ export interface CopelCheckResult {
 	 * com a API da Copel fora do ar (falha silenciosa, relato do dono 28/09/2026).
 	 */
 	consultaOk: boolean;
+	/** Dados operacionais adicionais do painel RN 1.137 (equipes e contingência). */
+	operacao?: CopelOperationSummary;
+}
+
+function extrairEquipesMunicipio(
+	equipesRaw: RawCopelEquipe[],
+	ocorrenciasMunicipio: CopelOutage[],
+	targetMunicipio: string,
+): { equipesMunicipio: number; equipesCodigos: string[]; equipesParana: number } {
+	const todasUnicas = new Set<string>();
+	const munUnicas = new Set<string>();
+
+	for (const eq of equipesRaw) {
+		const cod = String(eq.cod_equipe ?? "").trim().toUpperCase();
+		if (cod) todasUnicas.add(cod);
+
+		const matchArray =
+			Array.isArray(eq.municipios) &&
+			eq.municipios.some((m) => normalizeString(String(m ?? "")) === targetMunicipio);
+		const matchSingle = normalizeString(String(eq.municipio ?? "")) === targetMunicipio;
+
+		if ((matchArray || matchSingle) && cod) {
+			munUnicas.add(cod);
+		}
+	}
+
+	// Fallback: se o array de equipes não trouxer mapeamento explícito, inclui
+	// códigos de equipe ativos nas ocorrências do município.
+	if (munUnicas.size === 0) {
+		for (const oc of ocorrenciasMunicipio) {
+			const rawEq = String(oc.equipeId || "").trim().toUpperCase();
+			if (!rawEq || rawEq === "SEM_EQUIPE" || rawEq === "NONE") continue;
+			for (const tok of rawEq.split(/[,;/\s]+/)) {
+				const t = tok.trim();
+				if (t) munUnicas.add(t);
+			}
+		}
+	}
+
+	return {
+		equipesMunicipio: munUnicas.size,
+		equipesCodigos: [...munUnicas].sort(),
+		equipesParana: todasUnicas.size,
+	};
 }
 
 export async function checkCopel(
@@ -30,12 +100,26 @@ export async function checkCopel(
 ): Promise<CopelCheckResult> {
 	const allOutages: CopelOutage[] = [];
 	const newOutages: CopelOutage[] = [];
+	let operacao: CopelOperationSummary | undefined;
 
 	try {
-		const resp = await fetch(apiUrl, {
-			signal: AbortSignal.timeout(timeoutMs),
-			headers: { "User-Agent": "Mozilla/5.0" },
-		});
+		const contingenciaUrl = apiUrl.includes("/mapa_poligonos_data")
+			? apiUrl.replace(/\/mapa_poligonos_data(?:\?.*)?$/, "/contingencia_copel")
+			: null;
+
+		const [resp, contResp] = await Promise.all([
+			fetch(apiUrl, {
+				signal: AbortSignal.timeout(timeoutMs),
+				headers: { "User-Agent": "Mozilla/5.0" },
+			}),
+			contingenciaUrl
+				? fetch(contingenciaUrl, {
+						signal: AbortSignal.timeout(Math.min(timeoutMs, 8_000)),
+						headers: { "User-Agent": "Mozilla/5.0" },
+					}).catch(() => null)
+				: Promise.resolve(null),
+		]);
+
 		if (!resp.ok) {
 			logger.warn("COPEL API returned non-ok status", { status: resp.status });
 			return { allOutages: [], newOutages: [], consultaOk: false };
@@ -43,6 +127,9 @@ export async function checkCopel(
 
 		const data = (await resp.json()) as {
 			ocorrencias?: Record<string, unknown>[];
+			equipes?: RawCopelEquipe[];
+			media_equipes_24h?: number;
+			pico_equipes_24h?: number;
 		};
 		// Corpo 200 SEM a chave `ocorrencias` não é "sem ocorrências": é resposta
 		// quebrada (a API sempre manda a lista, mesmo vazia).
@@ -57,6 +144,9 @@ export async function checkCopel(
 		for (const oc of ocorrencias) {
 			const mun = normalizeString((oc.municipio as string) ?? "");
 			if (mun !== targetMunicipio) continue;
+
+			const lat = parseCoord(oc.latitude);
+			const lon = parseCoord(oc.longitude);
 
 			const outage: CopelOutage = {
 				idOcorrencia: (oc.id_ocorrencia as string) ?? "",
@@ -73,10 +163,57 @@ export async function checkCopel(
 				statusEquipe: (oc.status_equipe as string) ?? "",
 				qtdConsumidores: (oc.qtd_consumidores as number) ?? 0,
 				equipeId: (oc.equipe_id as string) ?? "",
+				...(lat !== null ? { latitude: lat } : {}),
+				...(lon !== null ? { longitude: lon } : {}),
+				...(typeof oc.tem_nds === "boolean" ? { temNds: oc.tem_nds } : {}),
 			};
 
 			allOutages.push(outage);
+		}
 
+		// Extrai dados operacionais adicionais do painel RN 1.137 (equipes e contingência)
+		const equipesRaw = Array.isArray(data.equipes) ? data.equipes : [];
+		let nivelContingencia = "branco";
+		let estagioOperacao = "Normal";
+		let atualizacaoContingencia: string | null = null;
+
+		if (contResp && contResp.ok) {
+			try {
+				const contJson = (await contResp.json()) as {
+					nivel?: string;
+					atualizacao?: string;
+				};
+				if (contJson && typeof contJson.nivel === "string" && contJson.nivel.trim()) {
+					nivelContingencia = contJson.nivel.trim().toLowerCase();
+					estagioOperacao = ESTAGIO_POR_NIVEL[nivelContingencia] ?? "Normal";
+				}
+				if (contJson && typeof contJson.atualizacao === "string") {
+					atualizacaoContingencia = contJson.atualizacao;
+				}
+			} catch {
+				// Falha em contingencia_copel nunca compromete a consulta principal.
+			}
+		}
+
+		if (
+			equipesRaw.length > 0 ||
+			typeof data.media_equipes_24h === "number" ||
+			typeof data.pico_equipes_24h === "number" ||
+			atualizacaoContingencia !== null
+		) {
+			const eqInfo = extrairEquipesMunicipio(
+				equipesRaw,
+				allOutages,
+				targetMunicipio,
+			);
+			operacao = {
+				...eqInfo,
+				mediaEquipes24h: Number(data.media_equipes_24h) || 0,
+				picoEquipes24h: Number(data.pico_equipes_24h) || 0,
+				estagioOperacao,
+				nivelContingencia,
+				atualizacaoContingencia,
+			};
 		}
 
 		// A Copel pode devolver várias linhas para a mesma ocorrência. Procura
@@ -119,5 +256,10 @@ export async function checkCopel(
 		return { allOutages: [], newOutages: [], consultaOk: false };
 	}
 
-	return { allOutages, newOutages, consultaOk: true };
+	return {
+		allOutages,
+		newOutages,
+		consultaOk: true,
+		...(operacao ? { operacao } : {}),
+	};
 }

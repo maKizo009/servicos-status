@@ -1679,7 +1679,7 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
 
 /* Ancoras dos tiles: o cabeçalho é sticky, então o alvo não pode ficar embaixo
    dele quando a página salta. */
-#servicos,#rios,#tempo{scroll-margin-top:82px}
+#energia,#servicos,#rios,#tempo{scroll-margin-top:82px}
 
 /* ======================================================================
    TEMPO AGORA — destaque, caixas de chuva medida, UMA conclusão, UM expander.
@@ -1820,12 +1820,230 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
   .panel-col-b{flex:1 1 0}
 }
 @media (max-width:991px){
-  /* Ordem do celular, igual à de antes: radar, tempo agora, rios, serviços. */
+  /* Ordem do celular: radar, tempo agora, rios, mapa de energia, serviços. */
   .radar-card{order:1}
   .clima-card{order:2}
   .rios-card{order:3}
-  .servicos-card{order:4}
+  .energia-card{order:4}
+  .servicos-card{order:5}
 }
+
+/* ======================================================================
+   QUEDAS DE ENERGIA (COPEL) — mapa interativo RN 1.137 + lista ao vivo.
+   ====================================================================== */
+.energia-card{display:flex;flex-direction:column;overflow:hidden}
+.energia-card.is-fullscreen{
+  position:fixed;inset:0;z-index:1200;margin:0;border-radius:0;
+  background:var(--md-sys-color-surface-container);overflow-y:auto
+}
+.energia-card.is-fullscreen .copel-map-wrapper{height:min(68vh,560px)}
+.energia-head{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:16px 16px 10px;flex-wrap:wrap
+}
+.energia-head-left{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.energia-head-actions{display:flex;align-items:center;gap:4px;margin-left:auto}
+.copel-kpi-strip{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+  padding:0 16px 12px
+}
+@media (min-width:640px){
+  .copel-kpi-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.copel-kpi{
+  background:var(--tile);border-radius:14px;padding:10px 12px;
+  display:flex;flex-direction:column;gap:2px;min-width:0
+}
+.copel-kpi-lbl{
+  font-size:12px;font-weight:600;color:var(--text2);
+  display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.copel-kpi-lbl .ms{font-size:16px;color:var(--text3);flex:none}
+.copel-kpi-val{
+  font-size:18px;font-weight:700;color:var(--text);line-height:1.2;
+  font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.copel-kpi-val.is-time{font-size:14.5px}
+.copel-kpi-sub{
+  font-size:12px;color:var(--text3);line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.copel-toolbar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:0 16px 10px;flex-wrap:wrap
+}
+.copel-bairros-bar{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1 1 auto;min-width:0
+}
+.copel-filter-pill{
+  border:1px solid var(--md-sys-color-outline-variant);background:var(--tile);
+  color:var(--text2);border-radius:999px;padding:6px 12px;min-height:36px;
+  font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;
+  align-items:center;gap:5px;transition:background .15s,border-color .15s,color .15s
+}
+.copel-filter-pill:hover{background:var(--md-sys-color-surface-container-high)}
+.copel-filter-pill[aria-pressed="true"]{
+  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);
+  border-color:var(--md-sys-color-primary)
+}
+.copel-filter-pill.is-unconf[aria-pressed="true"]{
+  background:var(--st-warn-c);color:var(--st-warn-on-c);border-color:var(--st-warn)
+}
+.copel-map-wrapper{
+  position:relative;margin:0 16px;height:310px;border-radius:16px;overflow:hidden;
+  background:var(--tile);border:1px solid var(--md-sys-color-outline-variant)
+}
+@media (min-width:640px){
+  .copel-map-wrapper{height:360px}
+}
+#copelMap{position:absolute;inset:0;background:inherit}
+#copelMap .copel-tiles-street{filter:saturate(.55)}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]) #copelMap .copel-tiles-street{
+    filter:invert(1) hue-rotate(180deg) brightness(.88) contrast(.92) saturate(.6)
+  }
+}
+:root[data-theme="dark"] #copelMap .copel-tiles-street{
+  filter:invert(1) hue-rotate(180deg) brightness(.88) contrast(.92) saturate(.6)
+}
+#copelMap .copel-tiles-aerial{filter:brightness(.82)}
+#copelMap .copel-city-halo{stroke:var(--appbar-on)}
+#copelMap .copel-city-line{stroke:var(--g5)}
+#copelMap .copel-neighbor-line{stroke:var(--text3)}
+.copel-map-pill{
+  position:absolute;top:10px;left:10px;z-index:500;max-width:calc(100% - 20px);
+  display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;
+  background:color-mix(in srgb,var(--md-sys-color-surface-container) 92%,transparent);
+  border:1px solid var(--md-sys-color-outline-variant);color:var(--text);
+  font-size:12px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.16);
+  backdrop-filter:blur(8px);pointer-events:none
+}
+.copel-map-pill-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--st-ok)}
+.copel-map-pill[data-nivel="warn"] .copel-map-pill-dot{background:var(--st-warn)}
+.copel-map-pill[data-nivel="crit"] .copel-map-pill-dot{background:var(--st-crit)}
+.copel-map-pill[data-nivel="info"] .copel-map-pill-dot{background:var(--st-info)}
+.copel-legend{
+  position:absolute;bottom:10px;left:10px;z-index:500;width:210px;max-width:calc(100% - 20px);
+  border-radius:12px;overflow:hidden;
+  background:color-mix(in srgb,var(--md-sys-color-surface-container) 94%,transparent);
+  border:1px solid var(--md-sys-color-outline-variant);
+  box-shadow:0 4px 14px rgba(0,0,0,.18);backdrop-filter:blur(8px);color:var(--text)
+}
+.copel-legend-btn{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 11px;border:none;background:transparent;color:var(--text);
+  font-size:12px;font-weight:700;cursor:pointer;min-height:36px
+}
+.copel-legend-btn .ms{font-size:18px;transition:transform .2s}
+.copel-legend.open .copel-legend-btn .ms{transform:rotate(180deg)}
+.copel-legend-body{
+  display:none;padding:6px 11px 10px;border-top:1px solid var(--md-sys-color-outline-variant);
+  font-size:11.5px;color:var(--text2)
+}
+.copel-legend.open .copel-legend-body{display:block}
+.copel-legend-row{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2.5px 0
+}
+.copel-legend-label{display:flex;align-items:center;gap:7px}
+.copel-legend-dot{width:10px;height:10px;border-radius:50%;flex:none;border:1.5px solid rgba(255,255,255,.8)}
+.copel-legend-dot.is-unconf{background:transparent;border:2px dashed #f59e0b}
+.copel-legend-foot{
+  margin-top:6px;padding-top:6px;border-top:1px solid var(--md-sys-color-outline-variant);
+  display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--text2)
+}
+/* Pinos no mapa (estilo Copel RN 1.137) */
+.copel-pin{
+  width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  color:#fff;font-size:11px;font-weight:800;border:2.5px solid #fff;
+  box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer;position:relative;
+  font-variant-numeric:tabular-nums;transition:transform .15s
+}
+.copel-pin:hover{transform:scale(1.12)}
+.copel-pin.is-unconf{
+  background:rgba(245,158,11,.92)!important;border:2px dashed #fff;color:#111827
+}
+.copel-pin-pulse{
+  position:absolute;inset:-4px;border-radius:50%;border:2px solid currentColor;
+  opacity:.45;pointer-events:none
+}
+/* Popup Leaflet temático (claro e escuro) */
+#copelMap .leaflet-popup-content-wrapper{
+  background:var(--md-sys-color-surface-container);color:var(--text);
+  border-radius:14px;padding:0;box-shadow:0 8px 24px rgba(0,0,0,.28);
+  border:1px solid var(--md-sys-color-outline-variant)
+}
+#copelMap .leaflet-popup-tip{background:var(--md-sys-color-surface-container)}
+#copelMap .leaflet-popup-content{margin:0;min-width:225px;max-width:270px}
+.copel-pop{padding:11px 13px;border-top:4px solid var(--g5);border-radius:14px}
+.copel-pop-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:6px}
+.copel-pop-title{font-size:13.5px;font-weight:700;color:var(--text);line-height:1.25}
+.copel-pop-code{font-size:11px;color:var(--text3);font-weight:600;margin-top:1px}
+.copel-pop-badge{
+  font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap;
+  background:var(--st-crit-c);color:var(--st-crit-on-c)
+}
+.copel-pop-badge.prog{background:var(--st-info-c);color:var(--st-info-on-c)}
+.copel-pop-badge.unconf{background:var(--st-warn-c);color:var(--st-warn-on-c)}
+.copel-pop-grid{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text2)}
+.copel-pop-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.copel-pop-row strong{color:var(--text);font-weight:600;text-align:right}
+.copel-pop-time{
+  margin:7px 0;padding:7px 9px;border-radius:10px;background:var(--tile);
+  font-size:12px;color:var(--text);line-height:1.35
+}
+.copel-pop-time strong{display:block;font-size:12.5px}
+/* Lista de ocorrências abaixo do mapa */
+.copel-list-wrap{padding:12px 16px 4px;display:flex;flex-direction:column;gap:8px}
+.copel-list-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:12.5px;font-weight:700;color:var(--text2)
+}
+.copel-occ-list{display:flex;flex-direction:column;gap:8px}
+.copel-occ-card{
+  width:100%;text-align:left;border:1px solid var(--md-sys-color-outline-variant);
+  border-left:4px solid var(--g5);background:var(--tile);border-radius:12px;
+  padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:4px;
+  transition:background .15s,border-color .15s;color:inherit;font:inherit
+}
+.copel-occ-card:hover{background:var(--md-sys-color-surface-container-high)}
+.copel-occ-card.is-unconf{border-left-style:dashed;border-left-color:#f59e0b}
+.copel-occ-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.copel-occ-bairro{font-size:14px;font-weight:700;color:var(--text)}
+.copel-occ-ucs{
+  margin-left:auto;font-size:12.5px;font-weight:700;color:var(--text);
+  font-variant-numeric:tabular-nums
+}
+.copel-occ-since{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  font-size:13px;font-weight:600;color:var(--text)
+}
+.copel-occ-since .ms{font-size:16px;color:var(--text2)}
+.copel-occ-dur-pill{
+  font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:999px;
+  color:#fff;font-variant-numeric:tabular-nums
+}
+.copel-occ-meta{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  font-size:12px;color:var(--text2)
+}
+.copel-empty-box{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;
+  background:var(--tile);font-size:13px;color:var(--text2);line-height:1.45
+}
+.copel-empty-box .ms{font-size:20px;color:var(--st-ok);flex:none}
+.copel-empty-box[data-nivel="warn"] .ms{color:var(--st-warn)}
+.copel-card-footer{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:8px 16px 14px;margin-top:4px;
+  border-top:1px solid var(--md-sys-color-outline-variant);
+  font-size:12px;color:var(--text3)
+}
+.copel-footer-links{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.copel-footer-links a{
+  display:inline-flex;align-items:center;gap:4px;min-height:36px;
+  font-size:12.5px;font-weight:600;color:var(--md-sys-color-primary);text-decoration:none
+}
+.copel-footer-links a:hover{text-decoration:underline}
 
 /* Herói em duas colunas no desktop: sem isso cada tile ficava com ~590 px e o
    valor boiava no canto esquerdo de um retângulo vazio (print do Dave, 24/09).
@@ -2006,7 +2224,7 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
       </div>
     </div>
     <div class="hero-tiles">
-      <a class="hero-tile" id="tileEnergia" href="#servicos" data-nivel="ok">
+      <a class="hero-tile" id="tileEnergia" href="#energia" data-nivel="ok">
         <span class="ms s18" aria-hidden="true">bolt</span>
         <span class="hero-tile-lbl">Energia</span>
         <span class="hero-tile-val" id="tileEnergiaVal">—</span>
@@ -2114,7 +2332,110 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
         </div>
       </div>
 
-      <!-- 4) SERVIÇOS: um card só, com os serviços separados por um divisor de
+      <!-- 4) ENERGIA (COPEL) — mapa interativo próprio com coordenadas reais da
+           Copel (RN 1.137), horário de início em destaque e dados operacionais. -->
+      <section class="card panel-card energia-card" id="energia" aria-labelledby="energiaTitle">
+        <div class="energia-head">
+          <div class="energia-head-left">
+            <h2 class="panel-title" id="energiaTitle">Quedas de energia · Copel</h2>
+            <span class="chip-estado" id="copelMapChip" data-nivel="info">Carregando</span>
+          </div>
+          <div class="energia-head-actions">
+            <div class="radar-segments" role="group" aria-label="Fundo do mapa de energia">
+              <button type="button" class="radar-segment" id="copelBgMap" aria-pressed="true"><span>Mapa</span></button>
+              <button type="button" class="radar-segment" id="copelBgPhoto" aria-pressed="false"><span>Foto aérea</span></button>
+            </div>
+            <button type="button" class="radar-action" id="copelRecenter" aria-label="Recentralizar mapa de energia em Ipiranga" title="Recentralizar em Ipiranga">
+              <span class="radar-action-face"><span class="ms s20" aria-hidden="true">location_on</span></span>
+            </button>
+            <button type="button" class="radar-action" id="copelFullscreen" aria-label="Ver mapa de energia em tela cheia" title="Tela cheia">
+              <span class="radar-action-face"><span class="ms s20" aria-hidden="true">fullscreen</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="copel-kpi-strip" id="copelKpiStrip" aria-label="Resumo operacional Copel em Ipiranga">
+          <div class="copel-kpi">
+            <span class="copel-kpi-lbl"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:var(--text3)"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Sem luz agora</span>
+            <strong class="copel-kpi-val" id="copelKpiUcs">—</strong>
+            <span class="copel-kpi-sub" id="copelKpiPct">Carregando…</span>
+          </div>
+          <div class="copel-kpi">
+            <span class="copel-kpi-lbl"><span class="ms" aria-hidden="true">bolt</span> Interrupções</span>
+            <strong class="copel-kpi-val" id="copelKpiOcs">—</strong>
+            <span class="copel-kpi-sub" id="copelKpiTipo">—</span>
+          </div>
+          <div class="copel-kpi">
+            <span class="copel-kpi-lbl"><span class="ms" aria-hidden="true">engineering</span> Equipes em campo</span>
+            <strong class="copel-kpi-val" id="copelKpiEquipes">—</strong>
+            <span class="copel-kpi-sub" id="copelKpiEstagio">Estágio: —</span>
+          </div>
+          <div class="copel-kpi">
+            <span class="copel-kpi-lbl"><span class="ms" aria-hidden="true">schedule</span> Mais antiga ativa</span>
+            <strong class="copel-kpi-val is-time" id="copelKpiOldest">—</strong>
+            <span class="copel-kpi-sub" id="copelKpiOldestDur">—</span>
+          </div>
+        </div>
+
+        <div class="copel-toolbar" id="copelToolbar" hidden>
+          <div class="copel-bairros-bar" id="copelBairrosBar" role="group" aria-label="Filtrar por bairro"></div>
+          <button type="button" class="copel-filter-pill is-unconf" id="copelToggleUnconf" aria-pressed="true" hidden>
+            <span class="ms s18" aria-hidden="true">info</span>
+            <span id="copelToggleUnconfLabel">Em verificação</span>
+          </button>
+        </div>
+
+        <div class="copel-map-wrapper" id="copelMapWrapper">
+          <div id="copelMap" role="region" aria-label="Mapa interativo de quedas de energia em Ipiranga"></div>
+          <div class="copel-map-pill" id="copelMapPill" data-nivel="info">
+            <span class="copel-map-pill-dot" aria-hidden="true"></span>
+            <span id="copelMapPillText">Carregando mapa da Copel…</span>
+          </div>
+          <div class="copel-legend" id="copelLegend">
+            <button type="button" class="copel-legend-btn" id="copelLegendBtn" aria-expanded="false">
+              <span>Legenda (duração)</span>
+              <span class="ms" aria-hidden="true">expand_less</span>
+            </button>
+            <div class="copel-legend-body" id="copelLegendBody">
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot" style="background:#22c55e"></span>&lt; 1h</span><strong id="copelLegAte1h">0 UCs</strong></div>
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot" style="background:#2563eb"></span>1h – 3h</span><strong id="copelLeg1h3h">0 UCs</strong></div>
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot" style="background:#eab308"></span>3h – 6h</span><strong id="copelLeg3h6h">0 UCs</strong></div>
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot" style="background:#f97316"></span>6h – 12h</span><strong id="copelLeg6h12h">0 UCs</strong></div>
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot" style="background:#ef4444"></span>12h – 24h</span><strong id="copelLeg12h24h">0 UCs</strong></div>
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot" style="background:#78350f"></span>24h – 48h</span><strong id="copelLeg24h48h">0 UCs</strong></div>
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot" style="background:#3b0764"></span>&gt; 48h</span><strong id="copelLegMais48h">0 UCs</strong></div>
+              <div class="copel-legend-row"><span class="copel-legend-label"><span class="copel-legend-dot is-unconf"></span>Em verificação</span><strong id="copelLegUnconf">0</strong></div>
+              <div class="copel-legend-foot">
+                <div>Não programadas: <strong id="copelLegNp">0</strong> UCs · Programadas: <strong id="copelLegProg">0</strong> UCs</div>
+                <div>CHI total: <strong id="copelLegChi">0</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="copel-list-wrap" id="copelListWrap">
+          <div class="copel-list-head" id="copelListHead" hidden>
+            <span id="copelListTitle">Ocorrências ativas em Ipiranga</span>
+            <span id="copelListHint">Toque para localizar no mapa</span>
+          </div>
+          <div class="copel-occ-list" id="copelOccList">
+            <div class="copel-empty-box">
+              <span class="ms" aria-hidden="true">schedule</span>
+              <span>Carregando ocorrências da Copel em Ipiranga…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="copel-card-footer">
+          <div class="copel-footer-links">
+            <a href="https://cdn.copel.com/aneel-informacoes/index.html" target="_blank" rel="noopener noreferrer">Painel oficial Copel <span class="ms s16" aria-hidden="true">open_in_new</span></a>
+            <a href="tel:08005100116">Faltou luz? 0800 51 00 116</a>
+          </div>
+          <span>Dados oficiais Copel · RN 1.137 ANEEL · OpenStreetMap</span>
+        </div>
+      </section>
+
+      <!-- 5) SERVIÇOS: um card só, com os serviços separados por um divisor de
            1 px (o #grid vira display:contents no desktop, então o card entra
            direto nesta grade). Sem card nem sombra por serviço. -->
 
@@ -2689,9 +3010,11 @@ function renderCards(services){
             const isProg=ev.ehProgramada;
             const isSemEquipe=ev.equipeId==='SEM_EQUIPE';
             const equipe=isSemEquipe?'sem equipe':esc(ev.statusEquipe||'em atendimento');
+            const durInfo=copelDurationParts(ev.dataInicio);
+            const desdeTxt=durInfo.ok?`Desde ${tempoDesdeCopel(ev.dataInicio)} (${durInfo.texto})`:tempoDesdeCopel(ev.dataInicio);
             return `<div class="fact-outage">
               <div class="fact-topo"><strong>${esc(btxt)}</strong><span class="fact-chip">${esc(tipoCopel(ev.tipoPrincipal))}${isProg?' · programado':''}</span><span class="fact-uc">${consumidores(g.consum)} UCs</span></div>
-              <div class="fact-linha"><span>${esc(tempoDesdeCopel(ev.dataInicio))} → volta ${esc(formatCopelPrevisao(ev))}</span><strong>${equipe}</strong></div>
+              <div class="fact-linha"><span>${esc(desdeTxt)} · volta ${esc(formatCopelPrevisao(ev))}</span><strong>${equipe}</strong></div>
             </div>`;
           }).join('');
           blocos.push(`<div class="fact-bloco"><div class="fact-titulo">${plural(grupos.size,'ocorrência ativa','ocorrências ativas')}</div>${linhas}</div>`);
@@ -2733,6 +3056,9 @@ function renderCards(services){
     }
 
     const officialUrl = OFFICIAL_URLS[name] || null;
+    const verMapaHtml = name==='Copel'
+      ? `<a class="svc-fonte" href="#energia">Ver no mapa ${icoMS('place','s16')}</a>`
+      : '';
     const fonteHtml = officialUrl
       ? `<a class="svc-fonte" href="${esc(officialUrl)}" target="_blank" rel="noopener noreferrer">Fonte oficial ${icoMS('open_in_new','s16')}</a>`
       : '';
@@ -2756,7 +3082,7 @@ function renderCards(services){
         <p class="svc-msg">${esc(msg)}</p>
         ${avisos?`<p class="svc-avisos">${esc(avisos)}</p>`:''}
         ${manutencao?`<p class="svc-manut">${esc(manutencao)}</p>`:''}
-        <div class="svc-rodape">${fonteHtml}${fonteVelha}</div>
+        <div class="svc-rodape">${verMapaHtml}${fonteHtml}${fonteVelha}</div>
         ${detalhes}
       </div>
     </div>`;
@@ -2767,6 +3093,9 @@ function renderCards(services){
     <div class="svc-lista">${itens}</div>
   </div>`;
 
+  const copelSvc = services.find((s) => s.name === 'Copel') || null;
+  updateCopelMap(copelSvc);
+
   // Entrada escalonada so na PRIMEIRA renderizacao (o painel re-renderiza a
   // cada ciclo e reanimar sempre viraria pisca-pisca).
   if(!grid.dataset.animIn){
@@ -2776,6 +3105,678 @@ function renderCards(services){
     setTimeout(()=>grid.classList.remove('anim-in'),1800);
   }
 }
+
+/* ======================================================================
+   MAPA INTERATIVO DE QUEDAS DE ENERGIA (COPEL · RN 1.137 ANEEL)
+   Usa coordenadas reais publicadas pela Copel em mapa_poligonos_data, com
+   fallback para o catálogo oficial de bairros de Ipiranga (bairros_index).
+   ====================================================================== */
+const COPEL_IPIRANGA_CENTER = [-25.0123, -50.5950];
+const COPEL_BAIRRO_COORDS = {
+  AVENCAL: [-25.01985, -50.60987],
+  CENTRO: [-25.04657, -50.50843],
+  DESCALVADO: [-24.84962, -50.51899],
+  IPIRANGA: [-25.05732, -50.59705],
+  PROGRESSO: [-25.01165, -50.57150],
+  RURAL: [-24.96059, -50.63499],
+  TABOAO: [-25.02004, -50.56729],
+};
+const COPEL_FAIXA_CORES = {
+  ate_1h: '#22c55e',
+  '1h_3h': '#2563eb',
+  '3h_6h': '#eab308',
+  '6h_12h': '#f97316',
+  '12h_24h': '#ef4444',
+  '24h_48h': '#78350f',
+  mais_48h: '#3b0764',
+};
+const COPEL_FAIXA_CURTA = {
+  ate_1h: '< 1h',
+  '1h_3h': '1h – 3h',
+  '3h_6h': '3h – 6h',
+  '6h_12h': '6h – 12h',
+  '12h_24h': '12h – 24h',
+  '24h_48h': '24h – 48h',
+  mais_48h: '> 48h',
+};
+
+let copelMap = null;
+let copelStreetLayer = null;
+let copelAerialLayer = null;
+let copelMarkersLayer = null;
+let copelIbgeBounds = null;
+let copelPhotoBg = false;
+let copelLastService = null;
+let copelSelectedBairro = '';
+let copelShowUnconf = true;
+let copelMapUserMoved = false;
+let copelHasAutoFitted = false;
+let copelMarkersByOccId = new Map();
+
+function normalizeCopelKey(str){
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/['´`-]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function parseCopelDateTime(str){
+  if(!str) return null;
+  const s = String(str).trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if(iso){
+    const d = new Date(`${iso[1]}-${iso[2]}-${iso[3]}T${iso[4]}:${iso[5]}:${iso[6]||'00'}-03:00`);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if(br){
+    const d = new Date(`${br[3]}-${br[2]}-${br[1]}T${br[4]}:${br[5]}:${br[6]||'00'}-03:00`);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function copelDurationParts(dataInicioStr){
+  const dt = parseCopelDateTime(dataInicioStr);
+  if(!dt) return { ok: false, texto: '—', hhmm: '00:00', horasDec: 0, inicioBr: String(dataInicioStr||'—'), inicioCurto: '—', ts: 0 };
+  const diffMs = Math.max(0, Date.now() - dt.getTime());
+  const totalMin = Math.floor(diffMs / 60000);
+  const hrs = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  const hhmm = `${String(hrs).padStart(2,'0')}:${String(mins).padStart(2,'0')}`;
+  const texto = hrs > 0 ? `há ${hrs}h ${String(mins).padStart(2,'0')}min` : (mins > 0 ? `há ${mins}min` : 'agora mesmo');
+  const dStr = dt.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
+  const hStr = dt.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  const hojeStr = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
+  const ontemStr = new Date(Date.now() - 86400000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
+  const diaLabel = dStr === hojeStr ? 'hoje' : (dStr === ontemStr ? 'ontem' : dStr);
+  return {
+    ok: true,
+    texto,
+    hhmm,
+    horasDec: diffMs / 3600000,
+    inicioBr: `${dStr} às ${hStr}`,
+    inicioCurto: `${diaLabel} às ${hStr}`,
+    ts: dt.getTime(),
+  };
+}
+
+function resolveCopelCoords(ev, idxOffset){
+  const lat = Number(ev.latitude);
+  const lon = Number(ev.longitude);
+  if(Number.isFinite(lat) && Number.isFinite(lon) && lat !== 0 && lon !== 0){
+    return { lat, lon, exact: true };
+  }
+  const bk = normalizeCopelKey(ev.bairro || 'IPIRANGA');
+  const base = COPEL_BAIRRO_COORDS[bk] || COPEL_IPIRANGA_CENTER;
+  let rLat = base[0];
+  let rLon = base[1];
+  if(idxOffset > 0){
+    const angle = idxOffset * 2.1;
+    const radius = 0.0022 * (1 + Math.floor(idxOffset / 6) * 0.45);
+    rLat += Math.sin(angle) * radius;
+    rLon += Math.cos(angle) * radius;
+  }
+  return { lat: rLat, lon: rLon, exact: false };
+}
+
+function formatCopelStatusEquipe(statusRaw, equipeId){
+  if(String(equipeId || '').toUpperCase() === 'SEM_EQUIPE') return 'Sem equipe alocada';
+  const s = normalizeCopelKey(statusRaw || '');
+  if(s.includes('EXEC')) return 'Em execução';
+  if(s.includes('DESLOC') || s.includes('CURSO')) return 'Em deslocamento';
+  if(s.includes('PREPARA') || s.includes('DESIGN')) return 'Em preparação';
+  return statusRaw ? sentenceCase(String(statusRaw)) : 'Em atendimento';
+}
+
+function inferCopelFaixa(ev, dur){
+  if(ev.faixaDuracao && COPEL_FAIXA_CORES[ev.faixaDuracao]) return ev.faixaDuracao;
+  const h = dur.horasDec || 0;
+  if(h < 1) return 'ate_1h';
+  if(h < 3) return '1h_3h';
+  if(h < 6) return '3h_6h';
+  if(h < 12) return '6h_12h';
+  if(h < 24) return '12h_24h';
+  if(h < 48) return '24h_48h';
+  return 'mais_48h';
+}
+
+function consolidateCopelOccurrences(events, isUnconfirmed){
+  const groups = new Map();
+  let idx = 0;
+  for(const ev of (events || [])){
+    const baseId = ev.idOcorrencia || ev.numeroSequencial || `${ev.bairro}|${ev.dataInicio}`;
+    const key = `${isUnconfirmed ? 'emg' : 'int'}:${baseId}`;
+    const bairroNorm = normalizeCopelKey(ev.bairro || 'IPIRANGA');
+    const bairroLabel = sentenceCase(String(ev.bairro || 'Ipiranga').toLowerCase());
+    const coords = resolveCopelCoords(ev, idx++);
+    const qtd = Number(ev.qtdConsumidores) || 0;
+    const dur = copelDurationParts(ev.dataInicio);
+    const faixa = inferCopelFaixa(ev, dur);
+
+    let g = groups.get(key);
+    if(!g){
+      g = {
+        key,
+        id: baseId,
+        numSeq: (ev.numeroSequencial && ev.numeroSequencial !== 'N/A' && ev.numeroSequencial !== 'SEM_OC')
+          ? String(ev.numeroSequencial) : String(baseId),
+        isUnconfirmed: Boolean(isUnconfirmed),
+        isProg: Boolean(ev.ehProgramada),
+        tipoPrincipal: ev.tipoPrincipal || (isUnconfirmed ? 'EMERGENCIA' : 'INTERRUPCAO'),
+        bairrosSet: new Set(),
+        bairrosKeys: new Set(),
+        dataInicio: ev.dataInicio || '',
+        previsaoRestabelecimento: ev.previsaoRestabelecimento || null,
+        faixa,
+        color: isUnconfirmed ? '#f59e0b' : (COPEL_FAIXA_CORES[faixa] || '#22c55e'),
+        statusEquipe: formatCopelStatusEquipe(ev.statusEquipe, ev.equipeId),
+        equipeId: (ev.equipeId && ev.equipeId !== 'SEM_EQUIPE' && ev.equipeId !== 'NONE') ? String(ev.equipeId) : '',
+        dur,
+        ucs: 0,
+        chi: 0,
+        points: [],
+        ev,
+      };
+      groups.set(key, g);
+    }
+    g.bairrosSet.add(bairroLabel);
+    g.bairrosKeys.add(bairroNorm);
+    g.ucs += qtd;
+    g.chi += Math.round(qtd * dur.horasDec);
+
+    // Agrupa pontos muito próximos (~40 m) da mesma ocorrência para o mapa ficar limpo.
+    const ptExisting = g.points.find((p) => Math.abs(p.lat - coords.lat) < 0.0004 && Math.abs(p.lon - coords.lon) < 0.0004);
+    if(ptExisting){
+      ptExisting.ucs += qtd;
+      ptExisting.exact = ptExisting.exact || coords.exact;
+    }else{
+      g.points.push({ lat: coords.lat, lon: coords.lon, ucs: qtd, bairro: bairroLabel, exact: coords.exact });
+    }
+  }
+
+  return [...groups.values()].map((g) => {
+    const bs = [...g.bairrosSet];
+    g.bairroDisplay = bs.length <= 2 ? bs.join(', ') : `${bs.slice(0,2).join(', ')} +${bs.length-2}`;
+    return g;
+  }).sort((a, b) => {
+    if(a.isUnconfirmed !== b.isUnconfirmed) return a.isUnconfirmed ? 1 : -1;
+    if(a.dur.ts && b.dur.ts) return a.dur.ts - b.dur.ts;
+    return b.ucs - a.ucs;
+  });
+}
+
+function fitCopelMap(force){
+  if(!copelMap) return;
+  const pts = [];
+  copelMarkersByOccId.forEach((markers) => {
+    markers.forEach((m) => pts.push(m.getLatLng()));
+  });
+  if(pts.length > 0){
+    const bounds = L.latLngBounds(pts);
+    copelMap.fitBounds(bounds.pad(0.28), { maxZoom: 13, animate: Boolean(force) });
+  }else if(copelIbgeBounds && copelIbgeBounds.isValid()){
+    copelMap.fitBounds(copelIbgeBounds.pad(0.08), { maxZoom: 11, animate: Boolean(force) });
+  }else{
+    copelMap.setView(COPEL_IPIRANGA_CENTER, 11, { animate: Boolean(force) });
+  }
+}
+
+function syncCopelMapBg(){
+  if(!copelMap || !copelStreetLayer || !copelAerialLayer) return;
+  if(copelPhotoBg){
+    if(copelMap.hasLayer(copelStreetLayer)) copelMap.removeLayer(copelStreetLayer);
+    if(!copelMap.hasLayer(copelAerialLayer)) copelAerialLayer.addTo(copelMap);
+  }else{
+    if(copelMap.hasLayer(copelAerialLayer)) copelMap.removeLayer(copelAerialLayer);
+    if(!copelMap.hasLayer(copelStreetLayer)) copelStreetLayer.addTo(copelMap);
+  }
+  const bMap = document.getElementById('copelBgMap');
+  const bPhoto = document.getElementById('copelBgPhoto');
+  if(bMap) bMap.setAttribute('aria-pressed', String(!copelPhotoBg));
+  if(bPhoto) bPhoto.setAttribute('aria-pressed', String(copelPhotoBg));
+}
+
+function initCopelMap(){
+  if(copelMap || typeof L === 'undefined') return;
+  const el = document.getElementById('copelMap');
+  if(!el) return;
+  const card = document.getElementById('energia');
+  const wrapper = document.getElementById('copelMapWrapper');
+
+  copelMap = L.map(el, {
+    center: COPEL_IPIRANGA_CENTER,
+    zoom: 11,
+    minZoom: 9,
+    maxZoom: 17,
+    zoomControl: false,
+    attributionControl: false,
+    scrollWheelZoom: false,
+  });
+  L.control.zoom({ position: 'topright' }).addTo(copelMap);
+
+  const ibgePane = copelMap.createPane('copelIbgePane');
+  ibgePane.style.zIndex = 410;
+  ibgePane.style.pointerEvents = 'none';
+
+  copelStreetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxNativeZoom: 18, maxZoom: 18, className: 'copel-tiles-street'
+  });
+  copelAerialLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxNativeZoom: 17, maxZoom: 17, className: 'copel-tiles-aerial'
+  });
+  copelStreetLayer.addTo(copelMap);
+  copelMarkersLayer = L.layerGroup().addTo(copelMap);
+
+  copelMap.on('dragstart zoomstart', () => { copelMapUserMoved = true; });
+
+  fetch('/ibge-ipiranga-region.json').then((resp) => {
+    if(!resp.ok) throw new Error(`IBGE HTTP ${resp.status}`);
+    return resp.json();
+  }).then((geoJson) => {
+    const outline = { pane: 'copelIbgePane', interactive: false, fill: false };
+    L.geoJSON(geoJson, {
+      ...outline,
+      style: { className: 'copel-neighbor-line', weight: 1, dashArray: '4 4', opacity: 0.45 },
+      filter: (f) => !f.properties?.isCenter,
+    }).addTo(copelMap);
+    L.geoJSON(geoJson, {
+      ...outline,
+      filter: (f) => f.properties?.isCenter,
+      style: { className: 'copel-city-halo', weight: 4, opacity: 0.7 },
+    }).addTo(copelMap);
+    const cityLayer = L.geoJSON(geoJson, {
+      ...outline,
+      filter: (f) => f.properties?.isCenter,
+      style: { className: 'copel-city-line', weight: 2.5, opacity: 0.9 },
+    }).addTo(copelMap);
+    copelIbgeBounds = cityLayer.getBounds();
+    if(!copelMapUserMoved && !copelHasAutoFitted) fitCopelMap(false);
+  }).catch(() => {});
+
+  const bgMapBtn = document.getElementById('copelBgMap');
+  const bgPhotoBtn = document.getElementById('copelBgPhoto');
+  if(bgMapBtn) bgMapBtn.addEventListener('click', () => { copelPhotoBg = false; syncCopelMapBg(); });
+  if(bgPhotoBtn) bgPhotoBtn.addEventListener('click', () => { copelPhotoBg = true; syncCopelMapBg(); });
+
+  const recenterBtn = document.getElementById('copelRecenter');
+  if(recenterBtn) recenterBtn.addEventListener('click', () => {
+    copelMapUserMoved = false;
+    fitCopelMap(true);
+  });
+
+  const legendEl = document.getElementById('copelLegend');
+  const legendBtn = document.getElementById('copelLegendBtn');
+  if(legendEl && legendBtn){
+    legendBtn.addEventListener('click', () => {
+      const open = legendEl.classList.toggle('open');
+      legendBtn.setAttribute('aria-expanded', String(open));
+    });
+  }
+
+  const toggleUnconfBtn = document.getElementById('copelToggleUnconf');
+  if(toggleUnconfBtn){
+    toggleUnconfBtn.addEventListener('click', () => {
+      copelShowUnconf = !copelShowUnconf;
+      toggleUnconfBtn.setAttribute('aria-pressed', String(copelShowUnconf));
+      copelMapUserMoved = false;
+      renderCopelMapView();
+    });
+  }
+
+  const fsBtn = document.getElementById('copelFullscreen');
+  function setCopelFullscreen(active){
+    if(!card || !fsBtn) return;
+    card.classList.toggle('is-fullscreen', active);
+    document.documentElement.classList.toggle('map-fs', active);
+    const ico = fsBtn.querySelector('.ms');
+    if(ico) ico.textContent = active ? 'fullscreen_exit' : 'fullscreen';
+    fsBtn.setAttribute('aria-label', active ? 'Sair da tela cheia do mapa de energia' : 'Ver mapa de energia em tela cheia');
+    fsBtn.title = active ? 'Sair da tela cheia' : 'Tela cheia';
+    if(copelMap) copelMap.scrollWheelZoom[active ? 'enable' : 'disable']();
+    setTimeout(() => { if(copelMap) copelMap.invalidateSize({ animate: false }); }, 80);
+  }
+  if(fsBtn) fsBtn.addEventListener('click', () => setCopelFullscreen(!card.classList.contains('is-fullscreen')));
+  document.addEventListener('keydown', (e) => {
+    if(e.key === 'Escape' && card && card.classList.contains('is-fullscreen')) setCopelFullscreen(false);
+  });
+
+  if('ResizeObserver' in window && wrapper){
+    new ResizeObserver(() => { if(copelMap) copelMap.invalidateSize({ animate: false }); }).observe(wrapper);
+  }else{
+    window.addEventListener('resize', () => { if(copelMap) copelMap.invalidateSize({ animate: false }); });
+  }
+
+  if(copelLastService) renderCopelMapView();
+}
+
+function buildCopelPopupHtml(occ, pt){
+  const badgeCls = occ.isUnconfirmed ? 'unconf' : (occ.isProg ? 'prog' : '');
+  const badgeTxt = occ.isUnconfirmed ? 'Em verificação' : (occ.isProg ? 'Programada' : 'Não programada');
+  const faixaTxt = COPEL_FAIXA_CURTA[occ.faixa] || formatCopelDuracao(occ.faixa) || '—';
+  const prevTxt = occ.isUnconfirmed && !occ.previsaoRestabelecimento
+    ? 'Aguardando confirmação'
+    : formatCopelPrevisao(occ.ev);
+  const equipeTxt = occ.equipeId ? `${occ.statusEquipe} (${occ.equipeId})` : occ.statusEquipe;
+  const ucsLinha = occ.points.length > 1
+    ? `${pt.ucs.toLocaleString('pt-BR')} neste ponto (${occ.ucs.toLocaleString('pt-BR')} total)`
+    : `${occ.ucs.toLocaleString('pt-BR')} UCs`;
+  const coordNote = pt.exact ? '' : '<div style="margin-top:5px;font-size:11px;color:var(--text3)">Posição aproximada pelo centro do bairro.</div>';
+
+  return `<div class="copel-pop" style="border-top-color:${occ.color}">
+    <div class="copel-pop-head">
+      <div>
+        <div class="copel-pop-title">${esc(pt.bairro || occ.bairroDisplay)}</div>
+        <div class="copel-pop-code">#OC-PR-${esc(occ.numSeq)}</div>
+      </div>
+      <span class="copel-pop-badge ${badgeCls}">${esc(badgeTxt)}</span>
+    </div>
+    <div class="copel-pop-time">
+      <strong>Sem luz desde ${esc(occ.dur.inicioCurto)}</strong>
+      <span>Duração: ${esc(occ.dur.texto)} (${esc(occ.dur.hhmm)})</span>
+    </div>
+    <div class="copel-pop-grid">
+      <div class="copel-pop-row"><span>Afetados</span><strong>${esc(ucsLinha)}</strong></div>
+      <div class="copel-pop-row"><span>Equipe</span><strong>${esc(equipeTxt)}</strong></div>
+      <div class="copel-pop-row"><span>Previsão</span><strong>${esc(prevTxt)}</strong></div>
+      ${!occ.isUnconfirmed ? `<div class="copel-pop-row"><span>CHI</span><strong>${occ.chi.toLocaleString('pt-BR')}</strong></div>` : ''}
+    </div>
+    ${coordNote}
+  </div>`;
+}
+
+function focusCopelOccurrence(occKey){
+  if(!copelMap) return;
+  const markers = copelMarkersByOccId.get(occKey);
+  if(!markers || markers.length === 0) return;
+  copelMapUserMoved = true;
+  if(markers.length === 1){
+    copelMap.setView(markers[0].getLatLng(), Math.max(copelMap.getZoom(), 14), { animate: false });
+  }else{
+    const b = L.latLngBounds(markers.map((m) => m.getLatLng()));
+    copelMap.fitBounds(b.pad(0.45), { maxZoom: 15, animate: false });
+  }
+  markers[0].openPopup();
+  const wrap = document.getElementById('copelMapWrapper');
+  if(wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+window.focusCopelOccurrence = focusCopelOccurrence;
+
+function selectCopelBairro(bairroKey){
+  copelSelectedBairro = (copelSelectedBairro === bairroKey) ? '' : bairroKey;
+  copelMapUserMoved = false;
+  renderCopelMapView();
+}
+window.selectCopelBairro = selectCopelBairro;
+
+function updateCopelMap(copelSvc){
+  copelLastService = copelSvc;
+  if(!copelMap && typeof L !== 'undefined') initCopelMap();
+  renderCopelMapView();
+}
+
+function refreshCopelLiveDurations(){
+  if(copelLastService) renderCopelMapView(true);
+}
+
+function renderCopelMapView(isDurationTick){
+  const svc = copelLastService;
+  const chipEl = document.getElementById('copelMapChip');
+  const kpiUcs = document.getElementById('copelKpiUcs');
+  const kpiPct = document.getElementById('copelKpiPct');
+  const kpiOcs = document.getElementById('copelKpiOcs');
+  const kpiTipo = document.getElementById('copelKpiTipo');
+  const kpiEquipes = document.getElementById('copelKpiEquipes');
+  const kpiEstagio = document.getElementById('copelKpiEstagio');
+  const kpiOldest = document.getElementById('copelKpiOldest');
+  const kpiOldestDur = document.getElementById('copelKpiOldestDur');
+  const pillEl = document.getElementById('copelMapPill');
+  const pillTxt = document.getElementById('copelMapPillText');
+  const toolbarEl = document.getElementById('copelToolbar');
+  const bairrosBar = document.getElementById('copelBairrosBar');
+  const toggleUnconfBtn = document.getElementById('copelToggleUnconf');
+  const toggleUnconfLbl = document.getElementById('copelToggleUnconfLabel');
+  const listHead = document.getElementById('copelListHead');
+  const listTitle = document.getElementById('copelListTitle');
+  const occListEl = document.getElementById('copelOccList');
+  if(!occListEl) return;
+
+  if(!svc){
+    if(chipEl){ chipEl.dataset.nivel = 'info'; chipEl.textContent = 'Sem dado'; }
+    if(pillEl){ pillEl.dataset.nivel = 'info'; }
+    if(pillTxt) pillTxt.textContent = 'Aguardando leitura da Copel…';
+    occListEl.innerHTML = `<div class="copel-empty-box"><span class="ms" aria-hidden="true">info</span><span>Ainda não há leitura disponível da Copel.</span></div>`;
+    return;
+  }
+
+  const d = svc.data || {};
+  const consultaFalhou = Boolean(d.consultaFalhou);
+  const confirmedRaw = Array.isArray(d.activeEvents) ? d.activeEvents : [];
+  const unconfRaw = Array.isArray(d.emergencyRequests) ? d.emergencyRequests : [];
+  const confirmedOccs = consolidateCopelOccurrences(confirmedRaw, false);
+  const unconfOccs = consolidateCopelOccurrences(unconfRaw, true);
+  const totalUcs = Number(d.totalConsumers) || 0;
+  const nonProgUcs = Number(d.nonProgConsumers ?? totalUcs) || 0;
+  const progUcs = Number(d.progConsumers) || 0;
+  const cityTotal = Number(d.cityTotalConsumers) || 6017;
+  const pct = d.pctAffected != null ? Number(d.pctAffected) : Number(((totalUcs / cityTotal) * 100).toFixed(2));
+  const oper = d.operacao || null;
+
+  // Chip do cabeçalho
+  const chave = estadoDaEnergia(severidadeEnergia(svc));
+  const nivel = ESTADOS[chave].nivel;
+  const rotulo = chave === 'normal' && totalUcs > 0 ? 'Ocorrência local' : ESTADOS[chave].rotulo;
+  if(chipEl){ chipEl.dataset.nivel = nivel; chipEl.textContent = rotulo; }
+
+  // KPIs
+  if(kpiUcs) kpiUcs.textContent = consultaFalhou ? '—' : `${totalUcs.toLocaleString('pt-BR')} UCs`;
+  if(kpiPct) kpiPct.textContent = consultaFalhou ? 'Consulta indisponível' : `${num(pct, 2)}% de ${cityTotal.toLocaleString('pt-BR')} UCs`;
+  if(kpiOcs) kpiOcs.textContent = consultaFalhou ? '—' : `${confirmedOccs.length}`;
+  if(kpiTipo){
+    if(consultaFalhou) kpiTipo.textContent = 'Sem leitura';
+    else if(unconfOccs.length > 0) kpiTipo.textContent = `+${unconfOccs.length} em verificação`;
+    else if(progUcs > 0) kpiTipo.textContent = `${progUcs} UCs programadas`;
+    else kpiTipo.textContent = confirmedOccs.length === 1 ? '1 confirmada' : `${confirmedOccs.length} confirmadas`;
+  }
+  if(kpiEquipes){
+    if(oper && typeof oper.equipesMunicipio === 'number'){
+      kpiEquipes.textContent = `${oper.equipesMunicipio}`;
+      kpiEquipes.title = oper.equipesCodigos?.length ? `Equipes em Ipiranga: ${oper.equipesCodigos.join(', ')}` : '';
+    }else{
+      const eqSet = new Set([...confirmedOccs, ...unconfOccs].map((o) => o.equipeId).filter(Boolean));
+      kpiEquipes.textContent = eqSet.size > 0 ? `${eqSet.size}` : '—';
+    }
+  }
+  if(kpiEstagio){
+    kpiEstagio.textContent = oper?.estagioOperacao
+      ? `Estágio: ${oper.estagioOperacao}`
+      : (oper?.equipesParana ? `${oper.equipesParana} no Paraná` : 'Rede Copel PR');
+  }
+
+  const oldest = confirmedOccs[0] || null;
+  if(kpiOldest && kpiOldestDur){
+    if(consultaFalhou){
+      kpiOldest.textContent = '—';
+      kpiOldestDur.textContent = 'Sem leitura';
+    }else if(oldest && oldest.dur.ok){
+      kpiOldest.textContent = oldest.dur.inicioCurto;
+      kpiOldestDur.textContent = `${oldest.dur.texto} (${oldest.bairroDisplay})`;
+    }else if(unconfOccs[0] && unconfOccs[0].dur.ok){
+      kpiOldest.textContent = unconfOccs[0].dur.inicioCurto;
+      kpiOldestDur.textContent = `Em verificação · ${unconfOccs[0].dur.texto}`;
+    }else{
+      kpiOldest.textContent = 'Nenhuma';
+      kpiOldestDur.textContent = 'Fornecimento normal';
+    }
+  }
+
+  // Legenda (contagens por faixa + CHI)
+  const faixas = d.faixasDuracao || {};
+  const setLeg = (id, txt) => { const e = document.getElementById(id); if(e) e.textContent = txt; };
+  setLeg('copelLegAte1h', `${(faixas.ate_1h || 0).toLocaleString('pt-BR')} UCs`);
+  setLeg('copelLeg1h3h', `${(faixas['1h_3h'] || 0).toLocaleString('pt-BR')} UCs`);
+  setLeg('copelLeg3h6h', `${(faixas['3h_6h'] || 0).toLocaleString('pt-BR')} UCs`);
+  setLeg('copelLeg6h12h', `${(faixas['6h_12h'] || 0).toLocaleString('pt-BR')} UCs`);
+  setLeg('copelLeg12h24h', `${(faixas['12h_24h'] || 0).toLocaleString('pt-BR')} UCs`);
+  setLeg('copelLeg24h48h', `${(faixas['24h_48h'] || 0).toLocaleString('pt-BR')} UCs`);
+  setLeg('copelLegMais48h', `${(faixas.mais_48h || 0).toLocaleString('pt-BR')} UCs`);
+  setLeg('copelLegUnconf', `${unconfOccs.length}`);
+  setLeg('copelLegNp', nonProgUcs.toLocaleString('pt-BR'));
+  setLeg('copelLegProg', progUcs.toLocaleString('pt-BR'));
+  const chiTotal = d.chiTotal != null
+    ? Number(d.chiTotal)
+    : confirmedOccs.reduce((s, o) => s + o.chi, 0);
+  setLeg('copelLegChi', chiTotal.toLocaleString('pt-BR'));
+
+  // Filtros de bairro + toggle de solicitações em verificação
+  const allVisibleBase = copelShowUnconf ? [...confirmedOccs, ...unconfOccs] : confirmedOccs;
+  const bairroMap = new Map();
+  for(const occ of allVisibleBase){
+    for(const bk of occ.bairrosKeys){
+      if(!bairroMap.has(bk)){
+        const label = [...occ.bairrosSet].find((b) => normalizeCopelKey(b) === bk) || sentenceCase(bk.toLowerCase());
+        bairroMap.set(bk, { key: bk, label, count: 0 });
+      }
+      bairroMap.get(bk).count += 1;
+    }
+  }
+  if(copelSelectedBairro && !bairroMap.has(copelSelectedBairro)){
+    copelSelectedBairro = '';
+  }
+
+  const showToolbar = bairroMap.size > 0 || unconfOccs.length > 0;
+  if(toolbarEl) toolbarEl.hidden = !showToolbar;
+  if(bairrosBar){
+    if(bairroMap.size > 0){
+      const pills = [`<button type="button" class="copel-filter-pill" aria-pressed="${!copelSelectedBairro}" onclick="selectCopelBairro('')">Todos (${allVisibleBase.length})</button>`];
+      for(const b of [...bairroMap.values()].sort((a,b) => a.label.localeCompare(b.label, 'pt-BR'))){
+        pills.push(`<button type="button" class="copel-filter-pill" aria-pressed="${copelSelectedBairro === b.key}" onclick="selectCopelBairro('${esc(b.key)}')">${esc(b.label)} (${b.count})</button>`);
+      }
+      bairrosBar.innerHTML = pills.join('');
+    }else{
+      bairrosBar.innerHTML = '';
+    }
+  }
+  if(toggleUnconfBtn && toggleUnconfLbl){
+    toggleUnconfBtn.hidden = unconfOccs.length === 0;
+    toggleUnconfBtn.setAttribute('aria-pressed', String(copelShowUnconf));
+    toggleUnconfLbl.textContent = `Em verificação (${unconfOccs.length})`;
+  }
+
+  const filtered = copelSelectedBairro
+    ? allVisibleBase.filter((occ) => occ.bairrosKeys.has(copelSelectedBairro))
+    : allVisibleBase;
+
+  // Pill no topo do mapa
+  const tSvc = paraData(svc.timestamp);
+  const horaStr = tSvc ? fmtTime(tSvc.getTime()) : '';
+  if(pillEl && pillTxt){
+    pillEl.dataset.nivel = nivel;
+    if(consultaFalhou){
+      pillTxt.textContent = 'Sem resposta da Copel no momento';
+    }else if(confirmedOccs.length > 0){
+      pillTxt.textContent = `${plural(confirmedOccs.length, 'interrupção', 'interrupções')} · ${totalUcs.toLocaleString('pt-BR')} UCs${horaStr ? ` · ${horaStr}` : ''}`;
+    }else if(unconfOccs.length > 0){
+      pillTxt.textContent = `Sem interrupção confirmada · ${plural(unconfOccs.length, 'solicitação em verificação', 'solicitações em verificação')}`;
+    }else{
+      pillTxt.textContent = `Nenhuma interrupção ativa em Ipiranga${horaStr ? ` · ${horaStr}` : ''}`;
+    }
+  }
+
+  // Renderiza marcadores no Leaflet (sem destruir/recriar o mapa!)
+  if(copelMap && copelMarkersLayer && !isDurationTick){
+    copelMarkersLayer.clearLayers();
+    copelMarkersByOccId = new Map();
+
+    for(const occ of filtered){
+      const occMarkers = [];
+      for(const pt of occ.points){
+        const badgeText = pt.ucs > 0 ? (pt.ucs > 999 ? '999+' : String(pt.ucs)) : '!';
+        const pinHtml = `<div class="copel-pin${occ.isUnconfirmed ? ' is-unconf' : ''}" style="background:${occ.color};color:${occ.isUnconfirmed ? '#111827' : '#fff'}" title="${esc(pt.bairro)} · ${pt.ucs} UCs">
+          <span>${esc(badgeText)}</span>
+        </div>`;
+        const icon = L.divIcon({
+          className: '',
+          html: pinHtml,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          popupAnchor: [0, -14],
+        });
+        const marker = L.marker([pt.lat, pt.lon], { icon, interactive: true }).addTo(copelMarkersLayer);
+        marker.bindPopup(buildCopelPopupHtml(occ, pt), {
+          maxWidth: 280,
+          autoPan: true,
+          autoPanPaddingTopLeft: [16, 56],
+          autoPanPaddingBottomRight: [16, 20],
+        });
+        occMarkers.push(marker);
+      }
+      copelMarkersByOccId.set(occ.key, occMarkers);
+    }
+
+    if(!copelMapUserMoved){
+      fitCopelMap(false);
+      if(filtered.length > 0) copelHasAutoFitted = true;
+    }
+  }
+
+  // Lista de ocorrências ao vivo abaixo do mapa
+  if(consultaFalhou){
+    if(listHead) listHead.hidden = true;
+    occListEl.innerHTML = `<div class="copel-empty-box" data-nivel="warn">
+      <span class="ms" aria-hidden="true">warning</span>
+      <span>Não foi possível consultar a Copel agora. Os pontos no mapa voltam assim que a API responder.</span>
+    </div>`;
+    return;
+  }
+
+  if(filtered.length === 0){
+    if(listHead) listHead.hidden = true;
+    occListEl.innerHTML = `<div class="copel-empty-box">
+      <span class="ms" aria-hidden="true">check_circle</span>
+      <span>${copelSelectedBairro ? 'Nenhuma ocorrência ativa neste bairro.' : 'Nenhuma queda de energia registrada pela Copel em Ipiranga agora.'}</span>
+    </div>`;
+    return;
+  }
+
+  if(listHead) listHead.hidden = false;
+  if(listTitle){
+    listTitle.textContent = copelSelectedBairro
+      ? `${plural(filtered.length, 'ocorrência', 'ocorrências')} em ${sentenceCase(copelSelectedBairro.toLowerCase())}`
+      : `${plural(filtered.length, 'ocorrência listada', 'ocorrências listadas')} em Ipiranga`;
+  }
+
+  occListEl.innerHTML = filtered.map((occ) => {
+    const badgeCls = occ.isUnconfirmed ? 'unconf' : (occ.isProg ? 'prog' : '');
+    const badgeTxt = occ.isUnconfirmed ? 'Em verificação' : (occ.isProg ? 'Programada' : 'Não programada');
+    const prevTxt = occ.isUnconfirmed && !occ.previsaoRestabelecimento
+      ? 'Aguardando confirmação'
+      : `Previsão: ${formatCopelPrevisao(occ.ev)}`;
+    const eqTxt = occ.equipeId ? `${occ.statusEquipe} · ${occ.equipeId}` : occ.statusEquipe;
+    const durPillStyle = occ.isUnconfirmed ? 'background:#d97706' : `background:${occ.color}`;
+    return `<button type="button" class="copel-occ-card${occ.isUnconfirmed ? ' is-unconf' : ''}" style="border-left-color:${occ.color}" onclick="focusCopelOccurrence('${esc(occ.key)}')">
+      <div class="copel-occ-top">
+        <span class="copel-occ-bairro">${esc(occ.bairroDisplay)}</span>
+        <span class="copel-pop-badge ${badgeCls}">${esc(badgeTxt)}</span>
+        <span class="copel-occ-ucs">${consumidores(occ.ucs)}</span>
+      </div>
+      <div class="copel-occ-since">
+        <span class="ms" aria-hidden="true">schedule</span>
+        <span>Sem luz desde <strong>${esc(occ.dur.inicioCurto)}</strong></span>
+        <span class="copel-occ-dur-pill" style="${durPillStyle}">${esc(occ.dur.texto)}</span>
+      </div>
+      <div class="copel-occ-meta">
+        <span>${esc(prevTxt)} · ${esc(eqTxt)}</span>
+        <span>#OC-PR-${esc(occ.numSeq)}</span>
+      </div>
+    </button>`;
+  }).join('');
+}
+
 function showError(msg){
   const snap=loadSnapshot();
   if(snap){
@@ -4749,6 +5750,7 @@ setInterval(() => {
   if (document.visibilityState === 'visible') {
     updateWeatherPlayer();
     updateMapStatus();
+    refreshCopelLiveDurations();
   }
 }, 30000);
 
@@ -4763,6 +5765,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // `if (rtt > 200)` da telemetria, então em conexão boa o cidadão olhava um
   // retângulo vazio até o /api/weather responder.
   initWeatherMap();
+  initCopelMap();
   if (map) bootstrapRadar();
   else {
     radarIndexError = true;

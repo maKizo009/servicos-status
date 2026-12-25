@@ -5,6 +5,7 @@ import { checkCopel } from "./probes/copel.js";
 import { checkSanepar } from "./probes/sanepar.js";
 import type { EventTracker } from "./state.js";
 import type {
+	CopelOperationSummary,
 	CopelOutage,
 	SaneparInterruption,
 	ServiceHealth,
@@ -19,6 +20,8 @@ export interface AllCheckData {
 	/** A consulta à fonte foi confirmada? Lista vazia + false = "não sei". */
 	copelConsultaOk: boolean;
 	saneparConsultaOk: boolean;
+	/** Métricas operacionais RN 1.137 (equipes e estágio de contingência). */
+	copelOperacao?: CopelOperationSummary;
 	timestamp: number;
 }
 
@@ -61,6 +64,7 @@ export async function runAllChecks(
 		newSaneparInterruptions: saneparRes.newInterruptions,
 		copelConsultaOk: copelRes.consultaOk,
 		saneparConsultaOk: saneparRes.consultaOk,
+		...(copelRes.operacao ? { copelOperacao: copelRes.operacao } : {}),
 		timestamp,
 	};
 }
@@ -197,9 +201,23 @@ export async function buildUnifiedReport(
 		.reduce((sum, o) => sum + (o.qtdConsumidores || 0), 0);
 	const copelNonProgConsumers = copelTotalConsumers - copelProgConsumers;
 	const faixasDuracao: Record<string, number> = {};
+	let chiTotal = 0;
 	for (const o of interrupcoes) {
 		const f = o.faixaDuracao || "desconhecida";
-		faixasDuracao[f] = (faixasDuracao[f] ?? 0) + (o.qtdConsumidores || 0);
+		const qtd = o.qtdConsumidores || 0;
+		faixasDuracao[f] = (faixasDuracao[f] ?? 0) + qtd;
+		const m = String(o.dataInicio ?? "").match(
+			/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/,
+		);
+		if (m && qtd > 0) {
+			const inicioMs = Date.parse(
+				`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}-03:00`,
+			);
+			if (Number.isFinite(inicioMs)) {
+				const horas = Math.max(0, (Date.now() - inicioMs) / 3_600_000);
+				chiTotal += Math.round(qtd * horas);
+			}
+		}
 	}
 	// Total oficial de UCs do município (validador_populacao; default 6017).
 	const cityTotalConsumers = cityTotalConsumersParam ?? 6017;
@@ -246,6 +264,8 @@ export async function buildUnifiedReport(
 			progConsumers: copelProgConsumers,
 			ocorrencias: interrupcaoIds.size,
 			faixasDuracao,
+			chiTotal,
+			operacao: data.copelOperacao ?? null,
 			cityTotalConsumers,
 			pctAffected,
 			duplicatesFound: copelDupes,
