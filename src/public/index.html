@@ -1910,6 +1910,29 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
   font-variant-numeric:tabular-nums
 }
 .copel-cluster-badge .ms{font-size:15px}
+/* Rótulos cartográficos das localidades rurais de Ipiranga */
+.ipiranga-loc-marker{background:transparent!important;border:0!important;pointer-events:none!important}
+.ipiranga-loc-label{
+  display:inline-flex;align-items:center;gap:4px;white-space:nowrap;
+  transform:translate(-6px,-50%);pointer-events:none;user-select:none;
+  font-size:10.5px;font-weight:600;letter-spacing:-.01em;color:#1f2937;
+  text-shadow:0 0 3px rgba(255,255,255,.98),0 0 5px rgba(255,255,255,.95),0 1px 2px rgba(255,255,255,.95)
+}
+.ipiranga-loc-label.is-tier1{font-size:11.5px;font-weight:700;color:#0f172a}
+.ipiranga-loc-label.is-sede{font-size:12px;font-weight:800;color:#064e3b}
+.ipiranga-loc-dot{
+  width:5px;height:5px;border-radius:50%;flex:none;background:#0f766e;
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.92)
+}
+.ipiranga-loc-label.is-tier1 .ipiranga-loc-dot{width:6px;height:6px;background:#15803d}
+#weatherMap.is-photo-bg .ipiranga-loc-label{
+  color:#f8fafc;
+  text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 5px rgba(0,0,0,.9)
+}
+#weatherMap.is-photo-bg .ipiranga-loc-label.is-sede{color:#86efac}
+#weatherMap.is-photo-bg .ipiranga-loc-dot{
+  background:#4ade80;box-shadow:0 0 0 1.5px rgba(0,0,0,.7)
+}
 /* Popup Leaflet temático (claro e escuro) no #weatherMap */
 #weatherMap .leaflet-popup-content-wrapper{
   background:var(--md-sys-color-surface-container);color:var(--text);
@@ -2301,6 +2324,10 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
             <button type="button" class="radar-layer-chip" id="radarLayerEnergia" aria-pressed="true" data-has-outages="0" data-nivel="ok">
               <span class="ms" aria-hidden="true">bolt</span>
               <span id="radarLayerEnergiaLabel">Quedas de energia</span>
+            </button>
+            <button type="button" class="radar-layer-chip" id="radarLayerLocalidades" aria-pressed="true" title="Mostrar nomes das localidades rurais de Ipiranga ao aproximar o mapa">
+              <span class="ms" aria-hidden="true">place</span>
+              <span>Localidades</span>
             </button>
             <button type="button" class="radar-layer-focus" id="radarFocusEnergia" hidden title="Aproximar nas quedas de energia em Ipiranga">
               <span class="ms" aria-hidden="true">place</span>
@@ -3159,6 +3186,128 @@ let copelShowUnconf = true;
 let copelFilteredOccs = [];
 let copelMarkersByOccId = new Map();
 
+let ipirangaLocalidades = [];
+let localidadesLayer = null;
+let localidadesFetchStarted = false;
+let localidadesLayerEnabled = true;
+try {
+  const savedLocs = localStorage.getItem('mi_layer_localidades');
+  if (savedLocs === '0') localidadesLayerEnabled = false;
+} catch {}
+
+function haversineKm(lat1, lon1, lat2, lon2){
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLon = (lon2 - lon1) * toRad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function findNearestLocalidade(lat, lon){
+  if(!ipirangaLocalidades.length || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for(const loc of ipirangaLocalidades){
+    const d = haversineKm(lat, lon, loc.lat, loc.lon);
+    if(d < bestDist){
+      bestDist = d;
+      best = loc;
+    }
+  }
+  return best ? { ...best, distKm: bestDist } : null;
+}
+
+function isGenericCopelBairro(bairro){
+  const k = normalizeCopelKey(bairro);
+  return !k || k === 'RURAL' || k === 'ZONA RURAL' || k === 'IPIRANGA' || k === 'DESCONHECIDO';
+}
+
+function describeCopelPointLocation(bairroLabel, pt){
+  const baseLabel = bairroLabel || 'Ipiranga';
+  if(!pt || !pt.exact || !ipirangaLocalidades.length){
+    return { title: baseLabel, regionHint: null };
+  }
+  const near = findNearestLocalidade(pt.lat, pt.lon);
+  if(!near || near.distKm > 12){
+    return { title: baseLabel, regionHint: null };
+  }
+  const distTxt = `~${num(near.distKm, 1)} km`;
+  if(isGenericCopelBairro(baseLabel)){
+    const title = near.distKm <= 1.2
+      ? `Rural · ${near.nome}`
+      : `Rural · próx. a ${near.nome}`;
+    return {
+      title,
+      regionHint: `${near.nome} (${distTxt})`,
+      nearNome: near.nome,
+      distKm: near.distKm,
+    };
+  }
+  if(near.distKm <= 6 && normalizeCopelKey(near.nome) !== normalizeCopelKey(baseLabel)){
+    return {
+      title: baseLabel,
+      regionHint: `Próx. a ${near.nome} (${distTxt})`,
+      nearNome: near.nome,
+      distKm: near.distKm,
+    };
+  }
+  return { title: baseLabel, regionHint: null };
+}
+
+function loadIpirangaLocalidades(){
+  if(localidadesFetchStarted) return;
+  localidadesFetchStarted = true;
+  fetch('/localidades-ipiranga.json').then((resp) => {
+    if(!resp.ok) throw new Error(`Localidades HTTP ${resp.status}`);
+    return resp.json();
+  }).then((json) => {
+    if(json && Array.isArray(json.localidades)){
+      ipirangaLocalidades = json.localidades.filter((l) => l && l.nome && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lon)));
+      renderLocalidadesLayer();
+      if(copelLastService) renderCopelMapView();
+    }
+  }).catch(() => {});
+}
+
+function setLocalidadesLayerEnabled(enabled, persist){
+  localidadesLayerEnabled = Boolean(enabled);
+  if(persist){
+    try { localStorage.setItem('mi_layer_localidades', localidadesLayerEnabled ? '1' : '0'); } catch {}
+  }
+  const btn = document.getElementById('radarLayerLocalidades');
+  if(btn) btn.setAttribute('aria-pressed', String(localidadesLayerEnabled));
+  renderLocalidadesLayer();
+}
+
+function renderLocalidadesLayer(){
+  if(!map || !localidadesLayer) return;
+  localidadesLayer.clearLayers();
+  if(!localidadesLayerEnabled || !ipirangaLocalidades.length) return;
+  const zoom = map.getZoom();
+  if(zoom < 10.5) return;
+  const maxTier = zoom >= 12.2 ? 2 : 1;
+  for(const loc of ipirangaLocalidades){
+    if((loc.tier || 2) > maxTier) continue;
+    const cls = [
+      'ipiranga-loc-label',
+      loc.tier === 1 ? 'is-tier1' : '',
+      loc.tipo === 'sede' ? 'is-sede' : '',
+    ].filter(Boolean).join(' ');
+    const icon = L.divIcon({
+      className: 'ipiranga-loc-marker',
+      html: `<div class="${cls}"><span class="ipiranga-loc-dot"></span><span>${esc(loc.nome)}</span></div>`,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    });
+    L.marker([loc.lat, loc.lon], {
+      icon,
+      interactive: false,
+      keyboard: false,
+      pane: 'localidadesPane',
+    }).addTo(localidadesLayer);
+  }
+}
+
 function normalizeCopelKey(str){
   return String(str || '')
     .normalize('NFD')
@@ -3307,7 +3456,13 @@ function consolidateCopelOccurrences(events, isUnconfirmed){
 
   return [...groups.values()].map((g) => {
     const bs = [...g.bairrosSet];
-    g.bairroDisplay = bs.length <= 2 ? bs.join(', ') : `${bs.slice(0,2).join(', ')} +${bs.length-2}`;
+    const baseDisplay = bs.length <= 2 ? bs.join(', ') : `${bs.slice(0,2).join(', ')} +${bs.length-2}`;
+    if(bs.length === 1 && isGenericCopelBairro(bs[0]) && g.points.length > 0){
+      const locInfo = describeCopelPointLocation(bs[0], g.points[0]);
+      g.bairroDisplay = locInfo.title;
+    }else{
+      g.bairroDisplay = baseDisplay;
+    }
     return g;
   }).sort((a, b) => {
     if(a.isUnconfirmed !== b.isUnconfirmed) return a.isUnconfirmed ? 1 : -1;
@@ -3345,12 +3500,13 @@ function buildCopelPopupHtml(occ, pt){
   const ucsLinha = occ.points.length > 1
     ? `${pt.ucs.toLocaleString('pt-BR')} neste ponto (${occ.ucs.toLocaleString('pt-BR')} total)`
     : `${occ.ucs.toLocaleString('pt-BR')} UCs`;
+  const locInfo = describeCopelPointLocation(pt.bairro || occ.bairroDisplay, pt);
   const coordNote = pt.exact ? '' : '<div style="margin-top:5px;font-size:11px;color:var(--text3)">Posição aproximada pelo centro do bairro.</div>';
 
   return `<div class="copel-pop" style="border-top-color:${occ.color}">
     <div class="copel-pop-head">
       <div>
-        <div class="copel-pop-title">${esc(pt.bairro || occ.bairroDisplay)}</div>
+        <div class="copel-pop-title">${esc(locInfo.title)}</div>
         <div class="copel-pop-code">#OC-PR-${esc(occ.numSeq)}</div>
       </div>
       <span class="copel-pop-badge ${badgeCls}">${esc(badgeTxt)}</span>
@@ -3360,6 +3516,7 @@ function buildCopelPopupHtml(occ, pt){
       <span>Duração: ${esc(occ.dur.texto)} (${esc(occ.dur.hhmm)})</span>
     </div>
     <div class="copel-pop-grid">
+      ${locInfo.regionHint ? `<div class="copel-pop-row"><span>Referência</span><strong>${esc(locInfo.regionHint)}</strong></div>` : ''}
       <div class="copel-pop-row"><span>Afetados</span><strong>${esc(ucsLinha)}</strong></div>
       <div class="copel-pop-row"><span>Equipe</span><strong>${esc(equipeTxt)}</strong></div>
       <div class="copel-pop-row"><span>Previsão</span><strong>${esc(prevTxt)}</strong></div>
@@ -3522,6 +3679,22 @@ function initCopelControls(){
     });
   }
 
+  const locsBtn = document.getElementById('radarLayerLocalidades');
+  if(locsBtn){
+    locsBtn.setAttribute('aria-pressed', String(localidadesLayerEnabled));
+    locsBtn.addEventListener('click', () => {
+      setLocalidadesLayerEnabled(!localidadesLayerEnabled, true);
+      if(localidadesLayerEnabled){
+        loadIpirangaLocalidades();
+        if(typeof enableRadarBackground === 'function') enableRadarBackground();
+        if(map && map.getZoom() < 10.5){
+          map.setView(COPEL_IPIRANGA_CENTER, 11.25, { animate: false });
+          renderLocalidadesLayer();
+        }
+      }
+    });
+  }
+
   const focusBtn = document.getElementById('radarFocusEnergia');
   if(focusBtn){
     focusBtn.addEventListener('click', () => focusAllCopelOutagesOnRadar(false));
@@ -3554,16 +3727,24 @@ function initCopelControls(){
       renderCopelMapView();
     });
   }
+  loadIpirangaLocalidades();
 }
 
 function attachCopelLayerToWeatherMap(){
   initCopelControls();
   if(!map || typeof L === 'undefined') return;
+  if(!localidadesLayer){
+    localidadesLayer = L.layerGroup().addTo(map);
+  }
   if(!copelMarkersLayer){
     copelMarkersLayer = L.layerGroup().addTo(map);
-    map.on('zoomend', () => { renderCopelMapMarkers(); });
+    map.on('zoomend', () => {
+      renderCopelMapMarkers();
+      renderLocalidadesLayer();
+    });
   }
   renderCopelMapMarkers();
+  renderLocalidadesLayer();
   syncCopelLegendVisibility();
 }
 
@@ -4189,6 +4370,8 @@ function syncMapBackground() {
     if (radar && radarBackgroundReady && layer === base) layer.addTo(map);
     else map.removeLayer(layer);
   }
+  const el = document.getElementById('weatherMap');
+  if (el) el.classList.toggle('is-photo-bg', photoBackground || !radar);
 }
 
 function enableRadarBackground() {
@@ -4214,7 +4397,7 @@ function initWeatherMap() {
   });
   L.control.zoom({ position: 'topright' }).addTo(map);
 
-  const panes = { radarPane: 430, weatherDirection: 460, ibgePane: 650 };
+  const panes = { radarPane: 430, weatherDirection: 460, ibgePane: 650, localidadesPane: 655 };
   for (const [name, zIndex] of Object.entries(panes)) {
     const pane = map.createPane(name);
     pane.style.zIndex = zIndex;

@@ -1,0 +1,421 @@
+{
+  "municipio": "Ipiranga",
+  "uf": "PR",
+  "ibge": "4110508",
+  "fonte": "Mapa Rural Oficial da Prefeitura de Ipiranga (1:50.000, georreferenciado sobre malha IBGE e estações CEMADEN) + catálogo Copel",
+  "localidades": [
+    {
+      "nome": "Arroio Grande (Barracas)",
+      "lat": -25.05713,
+      "lon": -50.63167,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Arroio Grande (Norte)",
+      "lat": -24.93029,
+      "lon": -50.6941,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Avencal",
+      "lat": -25.00939,
+      "lon": -50.60821,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Canguera",
+      "lat": -25.08106,
+      "lon": -50.52968,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Centro",
+      "lat": -25.0251,
+      "lon": -50.5818,
+      "tier": 1,
+      "tipo": "sede"
+    },
+    {
+      "nome": "Coatis (Quatis)",
+      "lat": -25.0112,
+      "lon": -50.65161,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Colônia Adelaide",
+      "lat": -25.09802,
+      "lon": -50.49857,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Descalvado",
+      "lat": -24.87383,
+      "lon": -50.55771,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Divisa",
+      "lat": -24.84712,
+      "lon": -50.51729,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Lustosa Brama",
+      "lat": -24.87794,
+      "lon": -50.77646,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Lustosa Divino",
+      "lat": -24.90611,
+      "lon": -50.7116,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Olho d'Água",
+      "lat": -25.13448,
+      "lon": -50.47367,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Pinhão",
+      "lat": -25.03809,
+      "lon": -50.50246,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Piquete Velho",
+      "lat": -24.8999,
+      "lon": -50.77796,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Queimadas",
+      "lat": -25.09664,
+      "lon": -50.57441,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Santana",
+      "lat": -24.95673,
+      "lon": -50.67204,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "São Brás",
+      "lat": -24.92401,
+      "lon": -50.59779,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Taió",
+      "lat": -25.08387,
+      "lon": -50.59958,
+      "tier": 1,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Alto Santana",
+      "lat": -24.94595,
+      "lon": -50.67613,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Arroio Moquém",
+      "lat": -25.08833,
+      "lon": -50.60644,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Arroio do Tigre",
+      "lat": -25.07741,
+      "lon": -50.66043,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Barracas",
+      "lat": -25.0306,
+      "lon": -50.6178,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Barreiro",
+      "lat": -24.87453,
+      "lon": -50.83046,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Campo Alto",
+      "lat": -24.93822,
+      "lon": -50.73517,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Campo Novo",
+      "lat": -24.97799,
+      "lon": -50.525,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Canguerinha",
+      "lat": -24.96387,
+      "lon": -50.63612,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Capivari",
+      "lat": -24.86229,
+      "lon": -50.77762,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Cerro Azul",
+      "lat": -24.86533,
+      "lon": -50.64693,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Colônia Clock",
+      "lat": -25.0714,
+      "lon": -50.45295,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Colônia Scheifer",
+      "lat": -25.01832,
+      "lon": -50.47222,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Espigão Grande",
+      "lat": -25.04125,
+      "lon": -50.67113,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Faxinal do Santana",
+      "lat": -25.04397,
+      "lon": -50.6926,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Faxinal dos Rodrigues",
+      "lat": -25.05751,
+      "lon": -50.67459,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Faxinalzinho",
+      "lat": -25.03477,
+      "lon": -50.63403,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Fazenda Ferreira",
+      "lat": -25.1552,
+      "lon": -50.42963,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Fazendinha",
+      "lat": -24.92929,
+      "lon": -50.57642,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Floresta",
+      "lat": -25.13256,
+      "lon": -50.44522,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Fumeiros",
+      "lat": -24.88042,
+      "lon": -50.66331,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Invernadinha",
+      "lat": -24.93792,
+      "lon": -50.63275,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Irará",
+      "lat": -24.87546,
+      "lon": -50.67035,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Jair Messias Capivara",
+      "lat": -24.92509,
+      "lon": -50.79009,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Lagoa",
+      "lat": -24.93832,
+      "lon": -50.69546,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Lustosa Capivara",
+      "lat": -24.90869,
+      "lon": -50.79554,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Lustosa Mineiro",
+      "lat": -24.98103,
+      "lon": -50.72164,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Macucos",
+      "lat": -24.89647,
+      "lon": -50.59671,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Marmota",
+      "lat": -24.91329,
+      "lon": -50.62376,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Pedra Preta",
+      "lat": -24.8939,
+      "lon": -50.64485,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Pombal",
+      "lat": -24.98675,
+      "lon": -50.5942,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Porco Bravo",
+      "lat": -25.06711,
+      "lon": -50.5314,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Progresso",
+      "lat": -25.01165,
+      "lon": -50.5715,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Ribeirão Bonito",
+      "lat": -25.10407,
+      "lon": -50.5544,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Riozinho",
+      "lat": -24.99907,
+      "lon": -50.57587,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Santaria",
+      "lat": -25.06364,
+      "lon": -50.5639,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Serra do Caixão",
+      "lat": -24.86975,
+      "lon": -50.71843,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "São Manoel",
+      "lat": -24.98556,
+      "lon": -50.56726,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "São Paulo",
+      "lat": -24.95854,
+      "lon": -50.76527,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Taboão",
+      "lat": -25.02004,
+      "lon": -50.56729,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Três Pontes",
+      "lat": -24.9911,
+      "lon": -50.67425,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Xaxim",
+      "lat": -25.04656,
+      "lon": -50.59776,
+      "tier": 2,
+      "tipo": "rural"
+    }
+  ]
+}
