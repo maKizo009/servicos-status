@@ -62,6 +62,8 @@ export default async function handler(req: any, res: any) {
 			}
 			if (cacheControl) {
 				res.setHeader("Cache-Control", cacheControl);
+			} else {
+				res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
 			}
 			if (vercelCacheControl) res.setHeader("Vercel-CDN-Cache-Control", vercelCacheControl);
 			return res.status(status).send(body);

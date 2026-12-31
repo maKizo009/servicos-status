@@ -272,6 +272,17 @@ function enxugarPayloadParaCliente(state: WeatherState | null, dashboard = false
 }
 
 
+function edgeCacheHeaders(
+	browserSec: number,
+	cdnSec: number,
+	swrSec: number,
+): Record<string, string> {
+	return {
+		"Cache-Control": `public, max-age=${browserSec}, s-maxage=${cdnSec}, stale-while-revalidate=${swrSec}`,
+		"Vercel-CDN-Cache-Control": `public, s-maxage=${cdnSec}, stale-while-revalidate=${swrSec}`,
+	};
+}
+
 export async function handleRequest(
 	reqIn: IncomingRequest | string,
 ): Promise<Response> {
@@ -379,9 +390,7 @@ export async function handleRequest(
 		return new Response(text, {
 			headers: {
 				"Content-Type": "text/plain; charset=utf-8",
-				// max-age reduzido + stale-while-revalidate: dado fresco com
-				// latência de origem escondida da CDN.
-				"Cache-Control": "public, max-age=120, stale-while-revalidate=60",
+				...edgeCacheHeaders(60, 180, 600),
 			},
 		});
 	}
@@ -392,7 +401,7 @@ export async function handleRequest(
 		return new Response(renderLlmsInstructions(), {
 			headers: {
 				"Content-Type": "text/plain; charset=utf-8",
-				"Cache-Control": "public, max-age=3600",
+				...edgeCacheHeaders(1800, 3600, 86400),
 			},
 		});
 	}
@@ -486,8 +495,7 @@ export async function handleRequest(
 			return new Response(html, {
 				headers: {
 					"Content-Type": "text/html; charset=utf-8",
-					"Cache-Control":
-						"public, max-age=60, s-maxage=300, stale-while-revalidate=900",
+					...edgeCacheHeaders(60, 300, 900),
 				},
 			});
 		}
@@ -497,7 +505,7 @@ export async function handleRequest(
 			return new Response(renderSitemap(state), {
 				headers: {
 					"Content-Type": "application/xml; charset=utf-8",
-					"Cache-Control": "public, max-age=600, s-maxage=1800",
+					...edgeCacheHeaders(600, 1800, 86400),
 				},
 			});
 		}
@@ -506,7 +514,7 @@ export async function handleRequest(
 			try {
 				const db = await getDbClient();
 				const snapshot = await db.execute("SELECT payload FROM services_snapshot WHERE id = 1");
-				if (snapshot.rows.length) return Response.json(JSON.parse(String(snapshot.rows[0].payload)), { headers: { "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=540", "Vercel-CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=540" } });
+				if (snapshot.rows.length) return Response.json(JSON.parse(String(snapshot.rows[0].payload)), { headers: edgeCacheHeaders(15, 60, 540) });
 			} catch (error) { logger.warn("Snapshot de serviços indisponível", { error: String(error) }); }
 			return handleServices();
 		}
@@ -524,15 +532,7 @@ export async function handleRequest(
 					error: "Sem dados climatológicos no momento",
 				},
 				{
-					headers: {
-						// s-maxage: cache de BORDA (a resposta da função não era cacheada —
-						// x-vercel-cache: MISS em toda visita, cold start na cara do visitante).
-						// stale-while-revalidate: serve o cache enquanto revalida em background.
-						"Cache-Control":
-							"public, max-age=30, s-maxage=60, stale-while-revalidate=600",
-						"Vercel-CDN-Cache-Control":
-							"public, s-maxage=60, stale-while-revalidate=600",
-					},
+					headers: edgeCacheHeaders(30, 60, 600),
 				},
 			);
 		}
@@ -541,7 +541,7 @@ export async function handleRequest(
 			const nowcast = state?.nowcast;
 			if (!nowcast) return Response.json({ error: "Dados indisponíveis; aguarde a atualização" }, { status: 503 });
 			return Response.json(nowcast, {
-				headers: { "Cache-Control": "public, max-age=240" },
+				headers: edgeCacheHeaders(60, 120, 600),
 			});
 		}
 		if (path === "/api/weather/json-ld") {
@@ -549,7 +549,7 @@ export async function handleRequest(
 			return new Response(JSON.stringify(jsonLd, null, 2), {
 				headers: {
 					"Content-Type": "application/ld+json; charset=utf-8",
-					"Cache-Control": "public, max-age=300",
+					...edgeCacheHeaders(120, 300, 900),
 				},
 			});
 		}
@@ -561,19 +561,25 @@ export async function handleRequest(
 			const cached = state?.nowcastBulletin ?? state?.bulletin ?? null;
 			if (cached) {
 				const text = "text" in cached ? cached.text : (cached.bulletin ?? null);
-				return Response.json({
-					bulletin: text,
-					source: cached.source ?? null,
-					timestamp: Date.now(),
-				});
+				return Response.json(
+					{
+						bulletin: text,
+						source: cached.source ?? null,
+						timestamp: Date.now(),
+					},
+					{ headers: edgeCacheHeaders(60, 120, 600) },
+				);
 			}
 			const persisted = await getLatestNowcastBulletin();
-			return Response.json({
-				bulletin: persisted?.text ?? null,
-				source: persisted?.source ?? null,
-				generatedAt: persisted?.generatedAt ?? null,
-				timestamp: Date.now(),
-			});
+			return Response.json(
+				{
+					bulletin: persisted?.text ?? null,
+					source: persisted?.source ?? null,
+					generatedAt: persisted?.generatedAt ?? null,
+					timestamp: Date.now(),
+				},
+				{ headers: edgeCacheHeaders(60, 120, 600) },
+			);
 		}
 
 		if (path === "/api/hidro") {
@@ -590,9 +596,7 @@ export async function handleRequest(
 				);
 			}
 			return Response.json(hidro, {
-				headers: {
-					"Cache-Control": "public, max-age=120, stale-while-revalidate=60",
-				},
+				headers: edgeCacheHeaders(60, 120, 600),
 			});
 		}
 
@@ -610,9 +614,7 @@ export async function handleRequest(
 				);
 			}
 			return Response.json(payload, {
-				headers: {
-					"Cache-Control": "public, max-age=120, stale-while-revalidate=60",
-				},
+				headers: edgeCacheHeaders(60, 120, 600),
 			});
 		}
 
@@ -672,7 +674,7 @@ export async function handleRequest(
 			}
 		}
 		// ===== Relatos rápidos de moradores (1 toque: ventania, chuva forte, granizo, passou ao lado) =====
-		if (path === "/api/relatos-tempo" && method === "GET") {
+		if (path === "/api/relatos-tempo" && (method === "GET" || method === "HEAD")) {
 			const { lerResumoRelatosTempo } = await import("../db.js");
 			const agora = Date.now();
 			const [ultimas3h, ultimas24h] = await Promise.all([
@@ -682,9 +684,7 @@ export async function handleRequest(
 			return Response.json(
 				{ ultimas3h, ultimas24h, timestamp: agora },
 				{
-					headers: {
-						"Cache-Control": "public, max-age=30, s-maxage=30",
-					},
+					headers: edgeCacheHeaders(15, 30, 120),
 				},
 			);
 		}
@@ -1051,10 +1051,13 @@ export async function handleRequest(
 	if (respPush) return respPush;
 
 		if (path === "/api/stats/daily" || path === "/api/stats") {
-			return Response.json({
-				daily: await getDailyStatsSummary(),
-				timestamp: Date.now(),
-			});
+			return Response.json(
+				{
+					daily: await getDailyStatsSummary(),
+					timestamp: Date.now(),
+				},
+				{ headers: edgeCacheHeaders(30, 60, 300) },
+			);
 		}
 		// /api/telemetry (HEAD/GET de ping + POST com rtt/tipo de conexão) e o
 		// /api/telemetry/stats eram o teste de provedor/ISP do visitante —
