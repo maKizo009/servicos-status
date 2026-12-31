@@ -257,21 +257,21 @@ export function renderLlmsTxt(
 	return `# Status de Serviços e Clima — ${municipio}
 
 > Dados em tempo real para agentes de Inteligência Artificial e cidadãos de Ipiranga e região dos Campos Gerais, Paraná.
-> Modelo Climatológico de Referência: ECMWF IFS ("O Rei" da meteorologia) + RainViewer Radar.
+> Modelo Climatológico de Referência: ECMWF IFS + GFS (Open-Meteo), Radar RainViewer e Satélite/Raios NOAA GOES-19.
 > Documento gerado nesta requisição às: ${nowStr}${dataUpdatedAt ? ` | Dados meteorológicos de: ${dataUpdatedAt}` : ""}${reportGeneratedAt ? ` | Relatório de serviços de: ${reportGeneratedAt}` : ""}
 
-## ⛅ Situação Meteorológica (Modelo ECMWF IFS)
+## ⛅ Situação Meteorológica (Modelo ECMWF IFS + GFS)
 - **Município:** ${municipio}
 - **Temperatura Atual:** ${temp}
 - **Condição:** ${cond}
 - **Probabilidade de Chuva (ECMWF):** ${rainProb}
 - **Umidade Relativa:** ${humidity}
-- **Vento:** ${wind}
+- **Vento:** ${wind}${weather?.instabilidade ? `\n- **Ambiente Convectivo:** CAPE ${weather.instabilidade.cape != null ? `${Math.round(weather.instabilidade.cape)} J/kg` : "N/D"} · CIN ${weather.instabilidade.cin != null ? `${Math.round(weather.instabilidade.cin)} J/kg` : "N/D"}${weather.instabilidade.shear06Kmh != null ? ` · Cisalhamento 0–6 km ${Math.round(weather.instabilidade.shear06Kmh)} km/h` : ""}${weather.instabilidade.rh500Pct != null ? ` · UR 500 hPa ${Math.round(weather.instabilidade.rh500Pct)}%` : ""}${weather.instabilidade.spreadTTdC != null ? ` · Spread T−Td ${weather.instabilidade.spreadTTdC.toFixed(1)} °C` : ""}` : ""}
 
-## 📡 Radar de Chuva e Satélite (RainViewer)
+## 📡 Radar de Chuva e Satélite (RainViewer + GOES-19)
 - **Status do Serviço de Radar:** ${radarStatus}
-- **Frames de Precipitação Disponíveis:** ${radarFrames} quadros (últimos 60 min)
-- **Foco Geográfico:** Ipiranga, Ponta Grossa, Castro, Prudentópolis, Tibagi, Imbituva, Teixeira Soares, Guamiranga, Ivaí.
+- **Frames de Precipitação Disponíveis:** ${radarFrames} quadros
+- **Foco Geográfico:** Ipiranga, Ponta Grossa, Castro, Prudentópolis, Tibagi, Imbituva, Teixeira Soares, Guamiranga, Ivaí.${weather?.diagnosticoTempestade ? `\n- **Diagnóstico de Chegada vs. Frente de Rajada:** Sustentação ${weather.diagnosticoTempestade.sustentacao.toUpperCase()} (${weather.diagnosticoTempestade.sustentacaoScore}/100) · Risco de frente de rajada ${weather.diagnosticoTempestade.riscoFrenteRajada.toUpperCase()} (${weather.diagnosticoTempestade.rajadaScore}/100) — ${sanitizeLlmField(weather.diagnosticoTempestade.resumoCurto, 300)}` : ""}${weather?.goesSatelite?.ok ? `\n- **Satélite GOES-19 IR (Banda 13):** Topo aprox. ${weather.goesSatelite.tempTopoEstimadaC != null ? `${Math.round(weather.goesSatelite.tempTopoEstimadaC)} °C` : "N/D"} · Tendência: ${weather.goesSatelite.tendenciaTopo ?? "estável"}` : ""}${weather?.raiosGlm?.ok ? `\n- **Descargas Elétricas (GOES-19 GLM):** ${weather.raiosGlm.pixelsAtivosAgora} px ativos no corredor · Tendência: ${weather.raiosGlm.tendenciaRaios ?? "N/D"}${weather.raiosGlm.variacaoPct != null ? ` (${weather.raiosGlm.variacaoPct > 0 ? "+" : ""}${weather.raiosGlm.variacaoPct}%)` : ""}` : ""}${weather?.barlavento?.ok && weather.barlavento.resumo ? `\n- **Sentinela a Oeste (Guarapuava → Ivaí):** ${sanitizeLlmField(weather.barlavento.resumo, 260)}` : ""}
 
 ${renderNowcastSection(weather)}
 ${renderCemadenSection(weather)}

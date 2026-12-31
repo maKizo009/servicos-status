@@ -1717,6 +1717,43 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
 .wx-conclusao[data-nivel="warn"] .ms{color:var(--st-warn)}
 .panel-details .det-nota{font-size:15px;color:var(--text2);line-height:1.5}
 .nowcast-det .facts{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.wx-diag{
+  margin:0 16px 12px;padding:10px 12px;border-radius:12px;
+  background:var(--tile);border:1px solid var(--border);
+  display:flex;flex-direction:column;gap:8px
+}
+.wx-diag-pills{display:flex;flex-wrap:wrap;gap:6px}
+.wx-diag-pill{
+  display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
+  font-size:12.5px;font-weight:600;background:var(--md-sys-color-surface-container-high);color:var(--text)
+}
+.wx-diag-pill[data-nivel="alto"],.wx-diag-pill[data-nivel="alta"]{
+  background:color-mix(in srgb,var(--st-crit) 16%,transparent);color:var(--st-crit)
+}
+.wx-diag-pill[data-nivel="moderado"],.wx-diag-pill[data-nivel="media"]{
+  background:color-mix(in srgb,var(--st-warn) 18%,transparent);color:var(--st-warn)
+}
+.wx-diag-pill[data-nivel="baixo"],.wx-diag-pill[data-nivel="baixa"]{
+  background:color-mix(in srgb,var(--st-ok) 15%,transparent);color:var(--st-ok)
+}
+.wx-diag-resumo{margin:0;font-size:13.5px;line-height:1.45;color:var(--text2)}
+.diag-fatores{margin:6px 0 8px;padding-left:16px;font-size:13.5px;line-height:1.45;color:var(--text2)}
+.diag-fatores li{margin:2px 0}
+.wx-relato-bar{
+  margin:4px 16px 14px;padding:10px 12px;border-radius:12px;
+  background:var(--tile);border:1px solid var(--border);
+  display:flex;flex-direction:column;gap:8px
+}
+.wx-relato-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;color:var(--text2)}
+.wx-relato-btns{display:flex;flex-wrap:wrap;gap:6px}
+.wx-relato-btn{
+  border:1px solid var(--border);background:var(--card);color:var(--text);
+  border-radius:999px;padding:6px 11px;min-height:36px;font-size:12.5px;font-weight:600;
+  cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:background .15s,border-color .15s
+}
+.wx-relato-btn:hover{border-color:var(--md-sys-color-primary);background:var(--md-sys-color-surface-container-high)}
+.wx-relato-btn[aria-pressed="true"]{border-color:var(--md-sys-color-primary);background:color-mix(in srgb,var(--md-sys-color-primary) 16%,transparent);color:var(--md-sys-color-primary)}
+.wx-relato-status{margin:0;font-size:12.5px;color:var(--text3);min-height:16px}
 
 /* Subtítulos de seção: sentence case (caixa alta só onde é sigla). */
 .panel-subhead{
@@ -2329,6 +2366,10 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
               <span class="ms" aria-hidden="true">place</span>
               <span>Localidades</span>
             </button>
+            <button type="button" class="radar-layer-chip" id="radarLayerRaios" aria-pressed="false" title="Mostrar descargas elétricas em tempo real (GOES-19 GLM)">
+              <span class="ms" aria-hidden="true">flash_on</span>
+              <span id="radarLayerRaiosLabel">Raios (GLM)</span>
+            </button>
             <button type="button" class="radar-layer-focus" id="radarFocusEnergia" hidden title="Aproximar nas quedas de energia em Ipiranga">
               <span class="ms" aria-hidden="true">place</span>
               <span>Focar quedas</span>
@@ -2510,12 +2551,15 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
           <span id="climaIATexto">Analisando radar, pluviômetros e previsão…</span>
         </p>
 
+        <div class="wx-diag" id="wxDiagnostico" hidden></div>
+
         <!-- UM expander: dado técnico do radar + como o texto é gerado. Antes
              eram dois blocos com o mesmo assunto empilhados na tela. -->
         <details class="panel-details" id="radarDetalhe">
           <summary>Detalhes</summary>
           <p class="det-nota" id="wxInstabilidadeDetalhe" hidden></p>
           <div id="nowcastDetalhe" class="nowcast-det"></div>
+          <div id="wxDiagDetalhes"></div>
           <p class="det-nota"><strong>Acumulado de 24 h em janela móvel</strong> (estações oficiais de chuva). Texto descritivo automático, montado a partir do radar, dos pluviômetros oficiais e da previsão do INMET. Pode conter erros — confira sempre no radar e nas fontes oficiais.</p>
           <p class="bulletin-text" id="bulletinText">Carregando análise da situação climatológica de Ipiranga…</p>
           <div class="clima-motivos" id="climaMotivos"></div>
@@ -2525,6 +2569,20 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
             <span class="bulletin-tag" id="bulletinSourceTag">Automático</span>
           </div>
         </details>
+
+        <div class="wx-relato-bar" id="wxRelatoBar" aria-label="Relato rápido do tempo em Ipiranga">
+          <div class="wx-relato-head">
+            <span>O que está chegando aí agora?</span>
+            <span id="wxRelatoResumo" style="font-weight:500;color:var(--text3)"></span>
+          </div>
+          <div class="wx-relato-btns" role="group" aria-label="Registrar observação rápida">
+            <button type="button" class="wx-relato-btn" data-relato="ventania" aria-pressed="false">💨 Só ventania</button>
+            <button type="button" class="wx-relato-btn" data-relato="chuva_forte" aria-pressed="false">🌧️ Chuva forte</button>
+            <button type="button" class="wx-relato-btn" data-relato="granizo" aria-pressed="false">🧊 Granizo</button>
+            <button type="button" class="wx-relato-btn" data-relato="passou_ao_lado" aria-pressed="false">🌤️ Passou ao lado</button>
+          </div>
+          <p class="wx-relato-status" id="wxRelatoStatus" role="status"></p>
+        </div>
       </div>
 
       <section class="grid" id="grid" aria-label="Status dos serviços"></section>
@@ -2622,9 +2680,9 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
           <div class="stats-kpi-sub" id="statSaneparSub">0 alertas de manutenção programada hoje</div>
         </div>
         <div class="stats-kpi-card">
-          <h2><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> Testes de Moradores Hoje</h2>
+          <h2><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> Relatos de Moradores Hoje</h2>
           <div class="stats-kpi-val" id="statTelemetryToday">0</div>
-          <div class="stats-kpi-sub">Medições automáticas via crowdsourcing em Ipiranga</div>
+          <div class="stats-kpi-sub" id="statTelemetrySub">Observações rápidas (ventania, chuva forte, granizo) em Ipiranga</div>
         </div>
       </div>
 
@@ -4208,6 +4266,16 @@ async function fetchStats(){
     $('#statSaneparSub').textContent = `${daily.sanepar?.events7Days || 0} interrupções nos últimos 7 dias`;
 
     $('#statTelemetryToday').textContent = daily.telemetry?.testsToday || 0;
+    const rel = daily.relatosTempo;
+    const relSub = $('#statTelemetrySub');
+    if (relSub && rel && rel.total > 0) {
+      const partes = [];
+      if (rel.ventania) partes.push(`${rel.ventania} só ventania`);
+      if (rel.chuvaForte) partes.push(`${rel.chuvaForte} chuva forte`);
+      if (rel.granizo) partes.push(`${rel.granizo} granizo`);
+      if (rel.passouAoLado) partes.push(`${rel.passouAoLado} passou ao lado`);
+      relSub.textContent = partes.join(' · ') || 'Observações rápidas em Ipiranga';
+    }
 
     const logs = daily.recentLogs || [];
     const tbody = $('#statsLogsTableBody');
@@ -4281,6 +4349,9 @@ window.addEventListener('pageshow', (event) => {
 
 const ipiranga = [-25.0244, -50.5847];
 const noaaInfrared = 'https://satellitemaps.nesdis.noaa.gov/arcgis/rest/services/ABI13_Last_24hr/ImageServer';
+const realEarthApi = 'https://realearth.ssec.wisc.edu/api';
+const realEarthGoesIr = 'G19-ABI-FD-BAND13';
+const realEarthGlm = 'glmgroupdensity';
 const brasilia = 'America/Sao_Paulo';
 const weatherClock = new Intl.DateTimeFormat('pt-BR', { timeZone: brasilia, hour: '2-digit', minute: '2-digit' });
 const weatherDay = new Intl.DateTimeFormat('pt-BR', { timeZone: brasilia, day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -4326,6 +4397,9 @@ let satelliteVisibleLayer;
 let satelliteDisplayedTime;
 let satelliteImageTimer;
 let satelliteImageStatus;
+let glmLayerVisible = false;
+let glmTileLayer = null;
+let glmFrameKey = null;
 let playInterval;
 
 const weatherPreferencesKey = 'mi-weather-preferences-v1';
@@ -4544,29 +4618,60 @@ function selectMapProduct(product) {
   }
 }
 
+function parseRealEarthTs(raw) {
+  const m = String(raw || '').match(/^(\d{4})(\d{2})(\d{2})\.(\d{2})(\d{2})(\d{2})$/);
+  if (!m) return NaN;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+}
+
+function realEarthTileTemplate(product, key) {
+  const safeKey = String(key).replace(/\./g, '_');
+  return `${realEarthApi}/image?products=${encodeURIComponent(`${product}_${safeKey}`)}&x={x}&y={y}&z={z}`;
+}
+
 function refreshSatellite() {
   if (satelliteRequest) return satelliteRequest;
-  const query = new URLSearchParams({
-    where: '1=1', outFields: 'start_time', returnGeometry: 'false',
-    orderByFields: 'start_time DESC', resultRecordCount: '13', f: 'json'
-  });
-  satelliteRequest = fetch(`${noaaInfrared}/query?${query}`, {
-    signal: AbortSignal.timeout(15000), cache: 'no-cache'
-  }).then(async (resp) => {
-    if (!resp.ok) throw new Error(`NOAA HTTP ${resp.status}`);
-    const data = await resp.json();
-    const frames = (data.features || []).map(({ attributes }) => ({ time: attributes?.start_time }))
-      .filter((frame) => Number.isFinite(frame.time)).reverse();
-    if (!frames.length) throw new Error('NOAA sem quadros');
+  satelliteRequest = (async () => {
+    let frames = [];
+    // Fonte primária: NOAA GOES-19 ABI Banda 13 via SSEC RealEarth (tiles XYZ, ~10 min, CORS *)
+    try {
+      const resp = await fetch(`${realEarthApi}/times?products=${realEarthGoesIr}`, {
+        signal: AbortSignal.timeout(10000), cache: 'no-cache'
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const raw = (data[realEarthGoesIr] || []).slice(-13);
+        frames = raw
+          .map((key) => ({ time: parseRealEarthTs(key), key, provider: 'realearth' }))
+          .filter((frame) => Number.isFinite(frame.time));
+      }
+    } catch (e) {
+      console.warn('RealEarth GOES-19 indisponível, tentando fallback NOAA ArcGIS', e);
+    }
+    // Fallback: NOAA ArcGIS ABI13_Last_24hr
+    if (!frames.length) {
+      const query = new URLSearchParams({
+        where: '1=1', outFields: 'start_time', returnGeometry: 'false',
+        orderByFields: 'start_time DESC', resultRecordCount: '13', f: 'json'
+      });
+      const resp = await fetch(`${noaaInfrared}/query?${query}`, {
+        signal: AbortSignal.timeout(15000), cache: 'no-cache'
+      });
+      if (!resp.ok) throw new Error(`NOAA HTTP ${resp.status}`);
+      const data = await resp.json();
+      frames = (data.features || []).map(({ attributes }) => ({ time: attributes?.start_time, provider: 'noaa' }))
+        .filter((frame) => Number.isFinite(frame.time)).reverse();
+    }
+    if (!frames.length) throw new Error('GOES-19 sem quadros');
     satelliteIndexError = false;
     const latest = satelliteFrames.at(-1);
-    if (latest && frames.at(-1).time <= latest.time) return;
+    if (latest && frames.at(-1).time <= latest.time && frames.at(-1).provider === latest.provider) return;
     const followLive = !latest || satelliteIndex === satelliteFrames.length - 1;
     const previousTime = satelliteFrames[satelliteIndex]?.time;
     satelliteFrames = frames;
     satelliteIndex = followLive ? frames.length - 1 : Math.max(0, frames.findIndex((frame) => frame.time === previousTime));
     if (mapProduct === 'satellite') drawSatelliteFrame();
-  }).catch((error) => {
+  })().catch((error) => {
     satelliteIndexError = !satelliteFrames.length;
     console.warn('Atualização do satélite indisponível', error);
   }).finally(() => {
@@ -4591,6 +4696,44 @@ function clearSatelliteImage() {
 function drawSatelliteFrame() {
   const frame = satelliteFrames[satelliteIndex];
   if (!frame || !map.getSize().x || !map.getSize().y) return;
+
+  // Modo RealEarth XYZ tiles (GOES-19 Banda 13 Clean IR ao vivo)
+  if (frame.provider === 'realearth' && frame.key) {
+    const template = realEarthTileTemplate(realEarthGoesIr, frame.key);
+    if (satelliteLayer?._url === template) return;
+    clearTimeout(satelliteImageTimer);
+    if (satelliteLayer && satelliteLayer !== satelliteVisibleLayer) map.removeLayer(satelliteLayer);
+    satelliteImageStatus = 'loading';
+    const layer = L.tileLayer(template, {
+      pane: 'radarPane', opacity: 0, maxNativeZoom: 7, maxZoom: 18, tileSize: 256, crossOrigin: true
+    });
+    satelliteLayer = layer;
+    let loadedAny = false;
+    function completeTile(status) {
+      if (layer !== satelliteLayer || satelliteImageStatus !== 'loading') return;
+      clearTimeout(satelliteImageTimer);
+      satelliteImageStatus = status;
+      if (status === 'ready') {
+        if (satelliteVisibleLayer) map.removeLayer(satelliteVisibleLayer);
+        layer.setOpacity(0.88);
+        satelliteVisibleLayer = layer;
+        satelliteDisplayedTime = frame.time;
+      } else {
+        map.removeLayer(layer);
+        pauseWeatherPlayer();
+      }
+      updateWeatherPlayer();
+      updateMapStatus();
+    }
+    layer.on('tileload', () => { loadedAny = true; });
+    layer.on('load', () => completeTile(loadedAny ? 'ready' : 'error'));
+    satelliteImageTimer = setTimeout(() => completeTile(loadedAny ? 'ready' : 'error'), 12000);
+    layer.addTo(map);
+    updateMapStatus();
+    return;
+  }
+
+  // Fallback NOAA ArcGIS ImageServer
   const visibleBounds = map.getBounds();
   if (!satelliteView || !satelliteView.contains(visibleBounds) ||
       map.getZoom() >= map.getBoundsZoom(satelliteView) + 1.5) {
@@ -4635,6 +4778,47 @@ function drawSatelliteFrame() {
   layer.addTo(map);
   updateMapStatus();
 }
+
+async function refreshGlmLightningLayer(preferredKey) {
+  if (!map || !glmLayerVisible) return;
+  try {
+    let key = preferredKey || window.latestWeatherData?.raiosGlm?.frameKey || null;
+    if (!key) {
+      const resp = await fetch(`${realEarthApi}/times?products=${realEarthGlm}`, {
+        signal: AbortSignal.timeout(8000), cache: 'no-cache'
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        key = (data[realEarthGlm] || []).at(-1) || null;
+      }
+    }
+    if (!key) return;
+    if (glmTileLayer && glmFrameKey === key) return;
+    if (glmTileLayer) map.removeLayer(glmTileLayer);
+    glmFrameKey = key;
+    glmTileLayer = L.tileLayer(realEarthTileTemplate(realEarthGlm, key), {
+      pane: 'radarPane', opacity: 0.92, maxNativeZoom: 7, maxZoom: 18, tileSize: 256, zIndex: 450, crossOrigin: true
+    }).addTo(map);
+  } catch (e) {
+    console.warn('Camada de raios GLM indisponível', e);
+  }
+}
+
+(function wireGlmLayerButton() {
+  const btn = document.getElementById('radarLayerRaios');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    glmLayerVisible = !glmLayerVisible;
+    btn.setAttribute('aria-pressed', String(glmLayerVisible));
+    if (glmLayerVisible) {
+      refreshGlmLightningLayer();
+    } else if (glmTileLayer && map) {
+      map.removeLayer(glmTileLayer);
+      glmTileLayer = null;
+      glmFrameKey = null;
+    }
+  });
+})();
 
 function radarTileUrl(path) {
   // A mesma paleta Universal Blue da legenda vale para todos os ecos.
@@ -4757,10 +4941,19 @@ async function fetchWeatherData() {
       const detail = document.getElementById('wxInstabilidadeDetalhe');
       detail.hidden = !inst;
       if (inst) {
-        const fmt = (value) => Number.isFinite(value) ? `${Math.round(value)} J/kg` : 'indisponível';
-        detail.textContent = `CAPE ${fmt(inst.cape)} · CIN ${fmt(inst.cin)} · ${inst.fonte}.`;
+        const fmtJ = (value) => Number.isFinite(value) ? `${Math.round(value)} J/kg` : 'indisponível';
+        const extras = [];
+        if (Number.isFinite(inst.shear06Kmh)) extras.push(`Cisalhamento 0–6 km ${Math.round(inst.shear06Kmh)} km/h`);
+        if (Number.isFinite(inst.rh700Pct) || Number.isFinite(inst.rh500Pct)) {
+          const r7 = Number.isFinite(inst.rh700Pct) ? `${Math.round(inst.rh700Pct)}%` : '—';
+          const r5 = Number.isFinite(inst.rh500Pct) ? `${Math.round(inst.rh500Pct)}%` : '—';
+          extras.push(`UR 700/500 hPa ${r7}/${r5}`);
+        }
+        if (Number.isFinite(inst.spreadTTdC)) extras.push(`Spread T−Td ${num(inst.spreadTTdC, 1)} °C`);
+        detail.textContent = `CAPE ${fmtJ(inst.cape)} · CIN ${fmtJ(inst.cin)}${extras.length ? ' · ' + extras.join(' · ') : ''} · ${inst.fonte}.`;
       }
     }
+    renderStormDiagnosis(data);
 
     if (data.tempC !== undefined) {
       const tEl = document.getElementById('wxTempBadge');
@@ -5564,6 +5757,22 @@ function renderNowcastCard(data) {
   if (m && m.speedKmh > 0.5) {
     linhas.push(`<div class="fact-linha"><span>Deslocamento</span><strong>${num(m.speedKmh, 0)} km/h para ${num(m.directionDeg, 0)}°</strong></div>`);
   }
+  const primaryThreat = (nc.threats || []).find((t) => t.relevanceZone === 'alert' || t.relevanceZone === 'watch') || (nc.threats || [])[0] || null;
+  const mvTrend = primaryThreat?.movement || m;
+  if (mvTrend?.tendencia) {
+    const tMap = { intensificando: 'Intensificando ↑', estavel: 'Estável →', enfraquecendo: 'Enfraquecendo ↓' };
+    const extras = [];
+    if (Number.isFinite(mvTrend.deltaDbzJanela) && mvTrend.deltaDbzJanela !== 0) {
+      extras.push(`${mvTrend.deltaDbzJanela > 0 ? '+' : ''}${num(mvTrend.deltaDbzJanela, 0)} dBZ`);
+    }
+    if (Number.isFinite(mvTrend.deltaAreaPct) && Math.abs(mvTrend.deltaAreaPct) >= 10) {
+      extras.push(`área ${mvTrend.deltaAreaPct > 0 ? '+' : ''}${num(mvTrend.deltaAreaPct, 0)}%`);
+    }
+    linhas.push(`<div class="fact-linha"><span>Tendência do núcleo</span><strong>${esc(tMap[mvTrend.tendencia] || mvTrend.tendencia)}${extras.length ? ` (${esc(extras.join(', '))})` : ''}</strong></div>`);
+  }
+  if (mvTrend?.sinalDissipacaoOutflow) {
+    linhas.push(`<div class="fact-linha"><span>Assinatura de outflow</span><strong>Núcleo encolhendo · risco de rajadas</strong></div>`);
+  }
   /* Núcleo a 400 km em outro estado não entra nem no técnico: acima do limiar
      de "perto" o número não informa nada a quem mora aqui. */
   if (dist != null && perto) {
@@ -5571,6 +5780,159 @@ function renderNowcastCard(data) {
   }
   det.innerHTML = `<div class="facts">${linhas.join('')}</div>`;
 }
+
+function renderStormDiagnosis(data) {
+  const box = document.getElementById('wxDiagnostico');
+  const det = document.getElementById('wxDiagDetalhes');
+  const diag = data?.diagnosticoTempestade;
+  const goes = data?.goesSatelite;
+  const glm = data?.raiosGlm;
+  const barl = data?.barlavento;
+  const hist = data?.historicoDissipacao;
+
+  // Atualiza rótulo da camada de raios (GLM) e recarrega tiles se estiver ligada
+  const raiosLbl = document.getElementById('radarLayerRaiosLabel');
+  if (raiosLbl && glm?.ok) {
+    const ativo = glm.pixelsAtivosAgora > 0;
+    raiosLbl.textContent = ativo ? 'Raios (GLM) · ativo' : 'Raios (GLM)';
+    if (glmLayerVisible && glm.frameKey) refreshGlmLightningLayer(glm.frameKey);
+  }
+
+  if (box) {
+    const mostrarBox = Boolean(
+      diag && (
+        diag.cenario !== 'sem_ameaca' ||
+        diag.riscoFrenteRajada !== 'baixo' ||
+        barl?.alertaFrenteRajada
+      )
+    );
+    box.hidden = !mostrarBox;
+    if (mostrarBox && diag) {
+      const sustLabel = { alta: 'Alta', media: 'Média', baixa: 'Baixa' }[diag.sustentacao] || diag.sustentacao;
+      const rajLabel = { alto: 'Alto', moderado: 'Moderado', baixo: 'Baixo' }[diag.riscoFrenteRajada] || diag.riscoFrenteRajada;
+      // Para sustentação, baixa = menos risco de chuva forte (verde), alta = risco alto (vermelho)
+      box.innerHTML = `
+        <div class="wx-diag-pills">
+          <span class="wx-diag-pill" data-nivel="${esc(diag.sustentacao)}">Sustentação do núcleo: ${esc(sustLabel)}</span>
+          <span class="wx-diag-pill" data-nivel="${esc(diag.riscoFrenteRajada)}">Risco de ventania / rajada: ${esc(rajLabel)}</span>
+        </div>
+        <p class="wx-diag-resumo">${esc(diag.resumoCurto)}</p>`;
+    } else {
+      box.innerHTML = '';
+    }
+  }
+
+  if (!det) return;
+  const linhas = [];
+  if (goes?.ok) {
+    const topoTxt = { esfriando: 'Esfriando ↑ (crescendo)', estavel: 'Estável →', aquecendo: 'Aquecendo ↓ (colapsando)' }[goes.tendenciaTopo] || 'Estável';
+    const tempTxt = Number.isFinite(goes.tempTopoEstimadaC) ? `~${num(goes.tempTopoEstimadaC, 0)} °C · ` : '';
+    linhas.push(`<div class="fact-linha"><span>Satélite GOES-19 (topo)</span><strong>${esc(tempTxt + topoTxt)}</strong></div>`);
+  }
+  if (glm?.ok) {
+    const glmTxt = {
+      saltando: `Em alta ↑${Number.isFinite(glm.variacaoPct) ? ` (+${num(glm.variacaoPct, 0)}%)` : ''}`,
+      caindo: `Em queda ↓${Number.isFinite(glm.variacaoPct) ? ` (${num(glm.variacaoPct, 0)}%)` : ''}`,
+      estavel: glm.pixelsAtivosAgora > 0 ? 'Ativo no corredor' : 'Sem raios no corredor',
+      sem_raios: 'Sem raios no corredor'
+    }[glm.tendenciaRaios] || 'Monitorando';
+    linhas.push(`<div class="fact-linha"><span>Raios GOES-19 GLM</span><strong>${esc(glmTxt)}</strong></div>`);
+  }
+  if (barl?.ok) {
+    const sinalTxt = barl.alertaFrenteRajada
+      ? 'Frente de rajada detectada'
+      : Number.isFinite(barl.maxRajadaKmh)
+        ? `Rajadas até ${num(barl.maxRajadaKmh, 0)} km/h`
+        : 'Normal';
+    linhas.push(`<div class="fact-linha"><span>Sentinela oeste (Guarapuava → Ivaí)</span><strong>${esc(sinalTxt)}</strong></div>`);
+  }
+  if (hist && hist.episodiosConcluidos >= 3) {
+    const txt = hist.episodiosOeste >= 3
+      ? `${num(hist.pctOesteEnfraqueceu, 0)}% do oeste enfraqueceram (${hist.episodiosOeste} ep.)`
+      : `${num(hist.pctEnfraqueceu, 0)}% enfraqueceram (${hist.episodiosConcluidos} ep.)`;
+    linhas.push(`<div class="fact-linha"><span>Histórico local (${hist.dias} d)</span><strong>${esc(txt)}</strong></div>`);
+  }
+
+  const fatores = [
+    ...(diag?.fatoresSustentacao || []),
+    ...(diag?.fatoresRajada || []),
+  ].slice(0, 6);
+  const fatoresHtml = fatores.length
+    ? `<ul class="diag-fatores">${fatores.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`
+    : '';
+  const barlNota = barl?.ok && barl.resumo
+    ? `<p class="det-nota" style="margin-top:4px">${esc(barl.resumo)}</p>`
+    : '';
+
+  det.innerHTML = (linhas.length ? `<div class="facts">${linhas.join('')}</div>` : '') + barlNota + fatoresHtml;
+
+  if (hist?.relatosUltimas24h) {
+    updateRelatoResumoUI(hist.relatosUltimas24h);
+  }
+}
+
+function updateRelatoResumoUI(resumo) {
+  const el = document.getElementById('wxRelatoResumo');
+  if (!el || !resumo) return;
+  if (!resumo.total) { el.textContent = ''; return; }
+  const partes = [];
+  if (resumo.ventania) partes.push(`${resumo.ventania} ventania`);
+  if (resumo.chuvaForte) partes.push(`${resumo.chuvaForte} chuva forte`);
+  if (resumo.granizo) partes.push(`${resumo.granizo} granizo`);
+  if (resumo.passouAoLado) partes.push(`${resumo.passouAoLado} passou ao lado`);
+  el.textContent = `Últimas 24 h: ${partes.join(' · ')}`;
+}
+
+(function wireRelatoTempo() {
+  const bar = document.getElementById('wxRelatoBar');
+  if (!bar) return;
+  const statusEl = document.getElementById('wxRelatoStatus');
+  const btns = [...bar.querySelectorAll('.wx-relato-btn')];
+  const sessionKey = 'mi-relato-session-v1';
+  let sessionId = '';
+  try {
+    sessionId = localStorage.getItem(sessionKey) || '';
+    if (!sessionId) {
+      sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+      localStorage.setItem(sessionKey, sessionId);
+    }
+  } catch {}
+
+  fetch('/api/relatos-tempo').then((r) => r.ok ? r.json() : null).then((d) => {
+    if (d?.ultimas24h) updateRelatoResumoUI(d.ultimas24h);
+  }).catch(() => {});
+
+  for (const btn of btns) {
+    btn.addEventListener('click', async () => {
+      const tipo = btn.dataset.relato;
+      if (!tipo) return;
+      btns.forEach((b) => { b.disabled = true; b.setAttribute('aria-pressed', String(b === btn)); });
+      if (statusEl) statusEl.textContent = 'Registrando observação…';
+      try {
+        const resp = await fetch('/api/relatos-tempo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tipo, sessionId }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok) {
+          if (data.ultimas24h) updateRelatoResumoUI(data.ultimas24h);
+          if (statusEl) {
+            statusEl.textContent = data.duplicado
+              ? 'Seu relato recente já foi contabilizado (aguarde 15 min para enviar outro).'
+              : 'Obrigado! Seu relato ajuda a calibrar o Monitor Ipiranga.';
+          }
+        } else {
+          if (statusEl) statusEl.textContent = data.error || 'Não foi possível registrar agora.';
+        }
+      } catch {
+        if (statusEl) statusEl.textContent = 'Sem conexão para enviar o relato agora.';
+      } finally {
+        btns.forEach((b) => { b.disabled = false; });
+      }
+    });
+  }
+})();
 
 function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371;

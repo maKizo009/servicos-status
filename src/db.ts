@@ -284,6 +284,41 @@ export async function initDb(): Promise<Client> {
 			// coluna já existe — caminho normal nas execuções seguintes
 		}
 
+		// Relatos rápidos de moradores (1 toque: ventania, chuva forte, granizo, passou ao lado)
+		try {
+			await db.execute(`CREATE TABLE IF NOT EXISTS relatos_tempo (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				tipo TEXT NOT NULL,
+				bairro TEXT DEFAULT '',
+				session_hash TEXT NOT NULL,
+				criado_em INTEGER NOT NULL
+			)`);
+			await db.execute(
+				"CREATE INDEX IF NOT EXISTS idx_relatos_tempo_criado ON relatos_tempo(criado_em)",
+			);
+		} catch {
+			// erro isolado não derruba o init
+		}
+
+		// Migrações idempotentes para contexto atmosférico no livro da dissipação
+		for (const alterSql of [
+			"ALTER TABLE radar_dissipacao ADD COLUMN cape_jkg REAL",
+			"ALTER TABLE radar_dissipacao ADD COLUMN cin_jkg REAL",
+			"ALTER TABLE radar_dissipacao ADD COLUMN shear_06_kmh REAL",
+			"ALTER TABLE radar_dissipacao ADD COLUMN rh_500_pct REAL",
+			"ALTER TABLE radar_dissipacao ADD COLUMN spread_ttd_c REAL",
+			"ALTER TABLE radar_dissipacao ADD COLUMN delta_area_pct REAL",
+			"ALTER TABLE radar_dissipacao ADD COLUMN quadrante_oeste INTEGER",
+			"ALTER TABLE radar_dissipacao ADD COLUMN tendencia_raios TEXT",
+			"ALTER TABLE radar_dissipacao ADD COLUMN tendencia_topo TEXT",
+		]) {
+			try {
+				await db.execute(alterSql);
+			} catch {
+				// coluna já existe
+			}
+		}
+
 		logger.info(
 			"Database schema initialized successfully via LibSQL Web batch",
 		);
@@ -381,14 +416,28 @@ export async function getDailyStatsSummary() {
 	});
 	const sanepar7DaysRow = sanepar7DaysRes.rows[0] as Record<string, unknown>;
 
-	const telemetryTodayRes = await db.execute({
-		sql: "SELECT COUNT(*) as cnt FROM telemetry_logs WHERE timestamp >= ?",
-		args: [startOfDay],
-	});
-	const telemetryTodayRow = telemetryTodayRes.rows[0] as Record<
-		string,
-		unknown
-	>;
+	let telemetryToday = 0;
+	try {
+		const telemetryTodayRes = await db.execute({
+			sql: "SELECT COUNT(*) as cnt FROM telemetry_logs WHERE timestamp >= ?",
+			args: [startOfDay],
+		});
+		const telemetryTodayRow = telemetryTodayRes.rows[0] as Record<
+			string,
+			unknown
+		>;
+		telemetryToday = Number(telemetryTodayRow?.cnt || 0);
+	} catch {
+		// tabela legada ausente em banco novo
+	}
+
+	const relatosHoje = await lerResumoRelatosTempo(startOfDay).catch(() => ({
+		total: 0,
+		ventania: 0,
+		chuvaForte: 0,
+		granizo: 0,
+		passouAoLado: 0,
+	}));
 
 	const logsRes = await db.execute(
 		"SELECT id, source, title, bairro, details, consumers, timestamp FROM event_history ORDER BY timestamp DESC LIMIT 30",
@@ -418,10 +467,111 @@ export async function getDailyStatsSummary() {
 			events7Days: Number(sanepar7DaysRow?.cnt || 0),
 		},
 		telemetry: {
-			testsToday: Number(telemetryTodayRow?.cnt || 0),
+			testsToday: relatosHoje.total > 0 ? relatosHoje.total : telemetryToday,
 		},
+		relatosTempo: relatosHoje,
 		recentLogs,
 	};
+}
+
+export type TipoRelatoTempo =
+	| "ventania"
+	| "chuva_forte"
+	| "granizo"
+	| "passou_ao_lado";
+
+export interface ResumoRelatosTempo {
+	total: number;
+	ventania: number;
+	chuvaForte: number;
+	granizo: number;
+	passouAoLado: number;
+}
+
+/**
+ * Salva relato rápido de morador com deduplicação de 15 min por sessão/IP hash
+ * (zero PII). Retorna `{ saved, duplicado }`.
+ */
+export async function salvarRelatoTempo(
+	tipo: TipoRelatoTempo,
+	bairro: string,
+	sessionHash: string,
+	agoraMs = Date.now(),
+): Promise<{ saved: boolean; duplicado: boolean }> {
+	const db = await getDbClient();
+	await db.execute(`CREATE TABLE IF NOT EXISTS relatos_tempo (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		tipo TEXT NOT NULL,
+		bairro TEXT DEFAULT '',
+		session_hash TEXT NOT NULL,
+		criado_em INTEGER NOT NULL
+	)`);
+	const janelaDedup = agoraMs - 15 * 60_000;
+	const recent = await db.execute({
+		sql: "SELECT id FROM relatos_tempo WHERE session_hash = ? AND criado_em >= ? LIMIT 1",
+		args: [sessionHash, janelaDedup],
+	});
+	if (recent.rows.length > 0) {
+		return { saved: false, duplicado: true };
+	}
+	await db.execute({
+		sql: "INSERT INTO relatos_tempo (tipo, bairro, session_hash, criado_em) VALUES (?, ?, ?, ?)",
+		args: [tipo, bairro.slice(0, 60), sessionHash, agoraMs],
+	});
+	return { saved: true, duplicado: false };
+}
+
+/** Resumo agregado de relatos de moradores desde `desdeMs`. */
+export async function lerResumoRelatosTempo(
+	desdeMs: number,
+): Promise<ResumoRelatosTempo> {
+	const db = await getDbClient();
+	try {
+		const res = await db.execute({
+			sql: "SELECT tipo, COUNT(*) as cnt FROM relatos_tempo WHERE criado_em >= ? GROUP BY tipo",
+			args: [desdeMs],
+		});
+		const out: ResumoRelatosTempo = {
+			total: 0,
+			ventania: 0,
+			chuvaForte: 0,
+			granizo: 0,
+			passouAoLado: 0,
+		};
+		for (const r of res.rows) {
+			const row = r as Record<string, unknown>;
+			const tipo = String(row.tipo ?? "");
+			const cnt = Number(row.cnt ?? 0);
+			out.total += cnt;
+			if (tipo === "ventania") out.ventania += cnt;
+			else if (tipo === "chuva_forte") out.chuvaForte += cnt;
+			else if (tipo === "granizo") out.granizo += cnt;
+			else if (tipo === "passou_ao_lado") out.passouAoLado += cnt;
+		}
+		return out;
+	} catch {
+		return {
+			total: 0,
+			ventania: 0,
+			chuvaForte: 0,
+			granizo: 0,
+			passouAoLado: 0,
+		};
+	}
+}
+
+/** Retenção de relatos rápidos de moradores (padrão 180 dias). */
+export async function limparRelatosTempoAntigos(dias = 180): Promise<number> {
+	const db = await getDbClient();
+	try {
+		const res = await db.execute({
+			sql: "DELETE FROM relatos_tempo WHERE criado_em < ?",
+			args: [Date.now() - dias * 24 * 3600_000],
+		});
+		return res.rowsAffected ?? 0;
+	} catch {
+		return 0;
+	}
 }
 
 export async function saveRadarCache(data: WeatherRadarData): Promise<void> {
@@ -449,31 +599,69 @@ export async function salvarAmostrasDissipacao(
 ): Promise<number> {
 	if (amostras.length === 0) return 0;
 	const db = await getDbClient();
-	await db.batch(
-		amostras.map((a) => ({
-			sql: "INSERT INTO radar_dissipacao (medido_em, lat, lon, dist_km, max_dbz, intensity, kind, isolado, frames_vivo, delta_dbz, tendencia, approach, eta_min, zona, nivel, chuva_1h_mm, chuva_6h_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			args: [
-				a.medidoEm,
-				a.lat,
-				a.lon,
-				a.distKm,
-				a.maxDbz,
-				a.intensity,
-				a.kind,
-				a.isolado === null ? null : a.isolado ? 1 : 0,
-				a.framesVivo,
-				a.deltaDbz,
-				a.tendencia,
-				a.approach,
-				a.etaMin,
-				a.zona,
-				a.nivel,
-				a.chuva1hMm,
-				a.chuva6hMm,
-			],
-		})),
-		"write",
-	);
+	try {
+		await db.batch(
+			amostras.map((a) => ({
+				sql: "INSERT INTO radar_dissipacao (medido_em, lat, lon, dist_km, max_dbz, intensity, kind, isolado, frames_vivo, delta_dbz, tendencia, approach, eta_min, zona, nivel, chuva_1h_mm, chuva_6h_mm, cape_jkg, cin_jkg, shear_06_kmh, rh_500_pct, spread_ttd_c, delta_area_pct, quadrante_oeste, tendencia_raios, tendencia_topo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				args: [
+					a.medidoEm,
+					a.lat,
+					a.lon,
+					a.distKm,
+					a.maxDbz,
+					a.intensity,
+					a.kind,
+					a.isolado === null ? null : a.isolado ? 1 : 0,
+					a.framesVivo,
+					a.deltaDbz,
+					a.tendencia,
+					a.approach,
+					a.etaMin,
+					a.zona,
+					a.nivel,
+					a.chuva1hMm,
+					a.chuva6hMm,
+					a.capeJkg ?? null,
+					a.cinJkg ?? null,
+					a.shear06Kmh ?? null,
+					a.rh500Pct ?? null,
+					a.spreadTTdC ?? null,
+					a.deltaAreaPct ?? null,
+					a.quadranteOeste == null ? null : a.quadranteOeste ? 1 : 0,
+					a.tendenciaRaios ?? null,
+					a.tendenciaTopo ?? null,
+				],
+			})),
+			"write",
+		);
+	} catch {
+		// Fallback retrocompatível caso colunas novas ainda não existam no banco
+		await db.batch(
+			amostras.map((a) => ({
+				sql: "INSERT INTO radar_dissipacao (medido_em, lat, lon, dist_km, max_dbz, intensity, kind, isolado, frames_vivo, delta_dbz, tendencia, approach, eta_min, zona, nivel, chuva_1h_mm, chuva_6h_mm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				args: [
+					a.medidoEm,
+					a.lat,
+					a.lon,
+					a.distKm,
+					a.maxDbz,
+					a.intensity,
+					a.kind,
+					a.isolado === null ? null : a.isolado ? 1 : 0,
+					a.framesVivo,
+					a.deltaDbz,
+					a.tendencia,
+					a.approach,
+					a.etaMin,
+					a.zona,
+					a.nivel,
+					a.chuva1hMm,
+					a.chuva6hMm,
+				],
+			})),
+			"write",
+		);
+	}
 	return amostras.length;
 }
 
@@ -523,6 +711,18 @@ export async function lerAmostrasDissipacao(
 			nivel: row.nivel === null ? null : String(row.nivel),
 			chuva1hMm: row.chuva_1h_mm === null ? null : Number(row.chuva_1h_mm),
 			chuva6hMm: row.chuva_6h_mm === null ? null : Number(row.chuva_6h_mm),
+			capeJkg: row.cape_jkg == null ? null : Number(row.cape_jkg),
+			cinJkg: row.cin_jkg == null ? null : Number(row.cin_jkg),
+			shear06Kmh: row.shear_06_kmh == null ? null : Number(row.shear_06_kmh),
+			rh500Pct: row.rh_500_pct == null ? null : Number(row.rh_500_pct),
+			spreadTTdC: row.spread_ttd_c == null ? null : Number(row.spread_ttd_c),
+			deltaAreaPct: row.delta_area_pct == null ? null : Number(row.delta_area_pct),
+			quadranteOeste:
+				row.quadrante_oeste == null ? null : Number(row.quadrante_oeste) === 1,
+			tendenciaRaios:
+				row.tendencia_raios == null ? null : String(row.tendencia_raios),
+			tendenciaTopo:
+				row.tendencia_topo == null ? null : String(row.tendencia_topo),
 		};
 	});
 }

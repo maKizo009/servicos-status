@@ -15,26 +15,40 @@ import {
 } from "./alertas-oficiais.js";
 import { createHash } from "node:crypto";
 import { fetchHidroTriangulacao, preservarHidro } from "./ana-hidro.js";
+import { fetchSentinelaBarlavento } from "./barlavento.js";
 import {
 	fetchCemadenIpiranga,
 	maxAcumuladoFresco,
 	temEstacaoFresca,
 } from "./cemaden.js";
 import {
+	avaliarDiagnosticoTempestade,
+	ehCorredorOeste,
+	selecionarAmeacaDiagnostico,
+} from "./convective-indices.js";
+import {
 	getLatestNowcastBulletin,
 	getLatestWeatherBulletin,
 	getWeatherStateCache,
+	lerAmostrasDissipacao,
 	lerCiclosAlerta,
+	lerResumoRelatosTempo,
 	lerUltimoNivelAlerta,
 	limparAmostrasDissipacaoAntigas,
 	limparCiclosAlertaAntigos,
+	limparRelatosTempoAntigos,
 	salvarCicloAlerta,
 	saveNowcastBulletin,
 	saveWeatherStateCache,
 } from "./db.js";
+import {
+	agruparEpisodios,
+	type AmostraNucleo,
+	resumoDissipacaoPublico,
+} from "./dissipacao.js";
+import { fetchGlmLightningTrend, fetchGoesCloudTopTrend } from "./goes-glm.js";
 import { logger } from "./logger.js";
 import { getRadarNowcast } from "./nowcast-service.js";
-import type { AmostraNucleo } from "./dissipacao.js";
 import {
 	avaliarPersistencia,
 	type VereditoPersistencia,
@@ -308,8 +322,8 @@ export async function syncWeatherCycle(): Promise<WeatherState> {
 					: `ℹ️ Monitoramento: sem chuva relevante no radar a caminho de Ipiranga.`;
 			}
 			// Livro da dissipação: só entidades RELEVANTES (alert/watch) — monitor
-			// não interessa para medir chuva que chega. O nível unificado do ciclo é
-			// anexado depois (quando ele existe).
+			// não interessa para medir chuva que chega. O nível unificado do ciclo e
+			// o contexto atmosférico/GOES/GLM são anexados logo abaixo.
 			for (const t of nowcast.threats) {
 				if (t.relevanceZone === "monitor") continue;
 				amostrasLivro.push({
@@ -330,6 +344,13 @@ export async function syncWeatherCycle(): Promise<WeatherState> {
 					nivel: null,
 					chuva1hMm: maxAcc((e) => e.acc1hr),
 					chuva6hMm: maxAcc((e) => e.acc6hr),
+					capeJkg: weatherInfo.instabilidade?.cape ?? null,
+					cinJkg: weatherInfo.instabilidade?.cin ?? null,
+					shear06Kmh: weatherInfo.instabilidade?.shear06Kmh ?? null,
+					rh500Pct: weatherInfo.instabilidade?.rh500Pct ?? null,
+					spreadTTdC: weatherInfo.instabilidade?.spreadTTdC ?? null,
+					deltaAreaPct: t.movement?.deltaAreaPct ?? null,
+					quadranteOeste: ehCorredorOeste(t),
 				});
 			}
 		}
@@ -371,6 +392,63 @@ export async function syncWeatherCycle(): Promise<WeatherState> {
 			});
 			state.soloCidades = null;
 		}
+
+		// ── Diagnóstico de chegada vs. dissipação/rajada (GOES-19 IR + GLM +
+		//    Sentinela a Barlavento + Histórico local Serra da Esperança) ────
+		try {
+			const ameacaAlvo = selecionarAmeacaDiagnostico(nowcast);
+			const agoraMs = Date.now();
+			const [goesSatelite, raiosGlm, barlavento, historicoDissipacao] =
+				await Promise.all([
+					fetchGoesCloudTopTrend(
+						ameacaAlvo ? { lat: ameacaAlvo.lat, lon: ameacaAlvo.lon } : null,
+					),
+					fetchGlmLightningTrend(),
+					fetchSentinelaBarlavento(state.soloCidades),
+					(async () => {
+						try {
+							const [amostrasHist, relatos24h] = await Promise.all([
+								lerAmostrasDissipacao(agoraMs - 30 * 24 * 3600_000, 5000),
+								lerResumoRelatosTempo(agoraMs - 24 * 3600_000),
+							]);
+							const eps = agruparEpisodios(amostrasHist, { agoraMs });
+							return resumoDissipacaoPublico(eps, 30, relatos24h);
+						} catch {
+							return null;
+						}
+					})(),
+				]);
+			state.goesSatelite = goesSatelite;
+			state.raiosGlm = raiosGlm;
+			state.barlavento = barlavento;
+			state.historicoDissipacao = historicoDissipacao;
+			state.diagnosticoTempestade = avaliarDiagnosticoTempestade({
+				instabilidade: state.instabilidade,
+				nowcast,
+				goesSatelite,
+				raiosGlm,
+				barlavento,
+				historicoDissipacao,
+				agoraMs,
+			});
+			for (const a of amostrasLivro) {
+				a.tendenciaRaios = raiosGlm.ok ? raiosGlm.tendenciaRaios : null;
+				a.tendenciaTopo = goesSatelite.ok ? goesSatelite.tendenciaTopo : null;
+			}
+			logger.info("Diagnóstico de tempestade calculado", {
+				sustentacao: state.diagnosticoTempestade.sustentacao,
+				riscoFrenteRajada: state.diagnosticoTempestade.riscoFrenteRajada,
+				cenario: state.diagnosticoTempestade.cenario,
+				goesTopo: goesSatelite.ok ? goesSatelite.tendenciaTopo : "err",
+				glmRaios: raiosGlm.ok ? raiosGlm.tendenciaRaios : "err",
+				barlaventoAlerta: barlavento.alertaFrenteRajada,
+			});
+		} catch (err) {
+			logger.warn("Diagnóstico de tempestade falhou (auxiliar)", {
+				error: String(err),
+			});
+		}
+
 		setCachedWeatherState(state);
 		logger.info("Nowcast integrado ao estado de clima", {
 			dominant: nowcast.currentDominant,
@@ -665,11 +743,12 @@ export async function syncWeatherCycle(): Promise<WeatherState> {
 	try {
 		const agora = new Date();
 		if (agora.getUTCHours() === 4 && agora.getUTCMinutes() < 20) {
-			const [amostras, ciclos] = await Promise.all([
+			const [amostras, ciclos, relatos] = await Promise.all([
 				limparAmostrasDissipacaoAntigas(180),
 				limparCiclosAlertaAntigos(30),
+				limparRelatosTempoAntigos(180),
 			]);
-			logger.info("Retenção aplicada", { amostrasApagadas: amostras, ciclosApagados: ciclos });
+			logger.info("Retenção aplicada", { amostrasApagadas: amostras, ciclosApagados: ciclos, relatosApagados: relatos });
 		}
 	} catch (err) {
 		logger.warn("Retenção falhou (sem quebrar o ciclo)", {

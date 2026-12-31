@@ -1,3 +1,4 @@
+import { calcularCisalhamentoVetorKmh } from "./convective-indices.js";
 import { getLatestRadarCache, saveRadarCache } from "./db.js";
 import { logger } from "./logger.js";
 import type {
@@ -13,7 +14,41 @@ const RAINVIEWER_API_URL =
 const OPEN_METEO_BASE_URL =
 	"https://api.open-meteo.com/v1/forecast?latitude=-25.0244&longitude=-50.5847&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,weather_code&hourly=temperature_2m,relativehumidity_2m,precipitation_probability,precipitation,cloudcover&models=ecmwf_ifs025&timezone=America%2FSao_Paulo";
 
-const OPEN_METEO_API_URL = OPEN_METEO_BASE_URL.replace("cloudcover&models=", "cloudcover,cape,convective_inhibition&models=");
+const OPEN_METEO_API_URL = OPEN_METEO_BASE_URL.replace(
+	"cloudcover&models=",
+	"cloudcover,cape,convective_inhibition&models=",
+);
+
+// Complemento convectivo via GFS Seamless (fornece CIN, Lifted Index, UR 700/500 hPa
+// e vento em altitude para cisalhamento 0–6 km, indisponíveis no ECMWF IFS 0.25°).
+const OPEN_METEO_GFS_CONVECTIVE_URL =
+	"https://api.open-meteo.com/v1/forecast?latitude=-25.0244&longitude=-50.5847&current=temperature_2m,dew_point_2m,wind_gusts_10m,wind_speed_10m,wind_direction_10m,surface_pressure&hourly=cape,convective_inhibition,lifted_index,relative_humidity_700hPa,relative_humidity_500hPa,wind_speed_500hPa,wind_direction_500hPa,wind_speed_925hPa,wind_direction_925hPa,wind_gusts_10m,dew_point_2m&models=gfs_seamless&forecast_days=1&timezone=America%2FSao_Paulo";
+
+interface OpenMeteoGfsConvective {
+	current?: {
+		time?: string;
+		temperature_2m?: number;
+		dew_point_2m?: number;
+		wind_gusts_10m?: number;
+		wind_speed_10m?: number;
+		wind_direction_10m?: number;
+		surface_pressure?: number;
+	};
+	hourly?: {
+		time?: string[];
+		cape?: (number | null)[];
+		convective_inhibition?: (number | null)[];
+		lifted_index?: (number | null)[];
+		relative_humidity_700hPa?: (number | null)[];
+		relative_humidity_500hPa?: (number | null)[];
+		wind_speed_500hPa?: (number | null)[];
+		wind_direction_500hPa?: (number | null)[];
+		wind_speed_925hPa?: (number | null)[];
+		wind_direction_925hPa?: (number | null)[];
+		wind_gusts_10m?: (number | null)[];
+		dew_point_2m?: (number | null)[];
+	};
+}
 
 let cachedWeatherState: WeatherState | null = null;
 
@@ -123,6 +158,18 @@ export async function fetchRainViewerRadar(): Promise<WeatherRadarData> {
 	}
 }
 
+async function fetchGfsConvectiveSupplement(): Promise<OpenMeteoGfsConvective | null> {
+	try {
+		const res = await fetch(OPEN_METEO_GFS_CONVECTIVE_URL, {
+			signal: AbortSignal.timeout(5_000),
+		});
+		if (!res.ok) return null;
+		return (await res.json()) as OpenMeteoGfsConvective;
+	} catch {
+		return null;
+	}
+}
+
 export async function fetchCurrentWeather(): Promise<{
 	tempC: number;
 	condition: string;
@@ -139,36 +186,44 @@ export async function fetchCurrentWeather(): Promise<{
 		const controller = new AbortController();
 		const timeoutId = setTimeout(() => controller.abort(), 6_000);
 
+		const gfsPromise = fetchGfsConvectiveSupplement();
 		let res = await fetch(OPEN_METEO_API_URL, { signal: controller.signal });
 		clearTimeout(timeoutId);
 		// Preserve o clima existente caso as novas variáveis não sejam aceitas.
-		if (!res.ok) res = await fetch(OPEN_METEO_BASE_URL, { signal: AbortSignal.timeout(6000) });
+		if (!res.ok)
+			res = await fetch(OPEN_METEO_BASE_URL, {
+				signal: AbortSignal.timeout(6000),
+			});
 
 		if (!res.ok) {
 			throw new Error(`OpenMeteo HTTP ${res.status}`);
 		}
 
-		const data = (await res.json()) as {
-			current?: {
-				time?: string;
-				temperature_2m?: number;
-				wind_speed_10m?: number;
-				weather_code?: number;
-				relative_humidity_2m?: number;
-				precipitation?: number;
-			};
-			hourly?: {
-				time?: string[];
-				cape?: (number | null)[];
-				convective_inhibition?: (number | null)[];
-				temperature_2m?: number[];
-				precipitation_probability?: number[];
-				precipitation?: number[];
-				relativehumidity_2m?: number[];
-			};
-		};
+		const [data, gfs] = await Promise.all([
+			res.json() as Promise<{
+				current?: {
+					time?: string;
+					temperature_2m?: number;
+					wind_speed_10m?: number;
+					weather_code?: number;
+					relative_humidity_2m?: number;
+					precipitation?: number;
+				};
+				hourly?: {
+					time?: string[];
+					cape?: (number | null)[];
+					convective_inhibition?: (number | null)[];
+					temperature_2m?: number[];
+					precipitation_probability?: number[];
+					precipitation?: number[];
+					relativehumidity_2m?: number[];
+				};
+			}>,
+			gfsPromise,
+		]);
 
-		const tempC = Math.round(data.current?.temperature_2m ?? 21);
+		const tempRaw = data.current?.temperature_2m ?? 21;
+		const tempC = Math.round(tempRaw);
 		const windKmh = Math.round(data.current?.wind_speed_10m ?? 12);
 		const code = data.current?.weather_code ?? 0;
 		const humidityPct = data.current?.relative_humidity_2m ?? 70;
@@ -178,17 +233,97 @@ export async function fetchCurrentWeather(): Promise<{
 		const temps = data.hourly?.temperature_2m || [];
 		// O horário da resposta já está no fuso solicitado; compare data e hora completas.
 		const horaAtual = data.current?.time?.slice(0, 13);
-		const indiceInstabilidade = horaAtual ? times.findIndex((t) => t.slice(0, 13) === horaAtual) : -1;
+		const indiceInstabilidade = horaAtual
+			? times.findIndex((t) => t.slice(0, 13) === horaAtual)
+			: -1;
 		const valorValido = (v: number | null | undefined): number | null =>
 			typeof v === "number" && Number.isFinite(v) ? v : null;
-		const instabilidade = indiceInstabilidade < 0 ? null : {
-			cape: valorValido(data.hourly?.cape?.[indiceInstabilidade]),
-			cin: valorValido(data.hourly?.convective_inhibition?.[indiceInstabilidade]),
-			validoPara: times[indiceInstabilidade],
-			fuso: "America/Sao_Paulo",
-			fonte: "Open-Meteo / ECMWF IFS 0.25°",
-			consultadoEm: Date.now(),
-		};
+
+		// Alinha o índice horário do complemento GFS com a hora atual
+		const gfsTimes = gfs?.hourly?.time ?? [];
+		const gfsHora = gfs?.current?.time?.slice(0, 13) ?? horaAtual;
+		const gfsIdx = gfsHora
+			? gfsTimes.findIndex((t) => t.slice(0, 13) === gfsHora)
+			: -1;
+
+		const ecmwfCape =
+			indiceInstabilidade >= 0
+				? valorValido(data.hourly?.cape?.[indiceInstabilidade])
+				: null;
+		const ecmwfCin =
+			indiceInstabilidade >= 0
+				? valorValido(data.hourly?.convective_inhibition?.[indiceInstabilidade])
+				: null;
+		const gfsCape =
+			gfsIdx >= 0 ? valorValido(gfs?.hourly?.cape?.[gfsIdx]) : null;
+		const gfsCin =
+			gfsIdx >= 0
+				? valorValido(gfs?.hourly?.convective_inhibition?.[gfsIdx])
+				: null;
+		const liftedIndex =
+			gfsIdx >= 0 ? valorValido(gfs?.hourly?.lifted_index?.[gfsIdx]) : null;
+		const rh700Pct =
+			gfsIdx >= 0
+				? valorValido(gfs?.hourly?.relative_humidity_700hPa?.[gfsIdx])
+				: null;
+		const rh500Pct =
+			gfsIdx >= 0
+				? valorValido(gfs?.hourly?.relative_humidity_500hPa?.[gfsIdx])
+				: null;
+		const dewPointC =
+			valorValido(gfs?.current?.dew_point_2m) ??
+			(gfsIdx >= 0 ? valorValido(gfs?.hourly?.dew_point_2m?.[gfsIdx]) : null);
+		const spreadTTdC =
+			dewPointC != null
+				? Math.round((tempRaw - dewPointC) * 10) / 10
+				: null;
+		const shear06Kmh =
+			gfsIdx >= 0
+				? calcularCisalhamentoVetorKmh(
+						valorValido(gfs?.hourly?.wind_speed_500hPa?.[gfsIdx]),
+						valorValido(gfs?.hourly?.wind_direction_500hPa?.[gfsIdx]),
+						valorValido(gfs?.hourly?.wind_speed_925hPa?.[gfsIdx]) ??
+							valorValido(gfs?.current?.wind_speed_10m),
+						valorValido(gfs?.hourly?.wind_direction_925hPa?.[gfsIdx]) ??
+							valorValido(gfs?.current?.wind_direction_10m),
+					)
+				: null;
+		const windGusts10mKmh =
+			valorValido(gfs?.hourly?.wind_gusts_10m?.[gfsIdx]) ??
+			valorValido(gfs?.current?.wind_gusts_10m);
+		const surfacePressureHpa = valorValido(gfs?.current?.surface_pressure);
+		const usouGfs =
+			gfs != null &&
+			(gfsCin != null ||
+				shear06Kmh != null ||
+				rh500Pct != null ||
+				rh700Pct != null ||
+				dewPointC != null);
+
+		const instabilidade =
+			indiceInstabilidade < 0 && gfsIdx < 0
+				? null
+				: {
+						cape: ecmwfCape ?? gfsCape,
+						cin: ecmwfCin ?? gfsCin,
+						liftedIndex,
+						dewPointC,
+						spreadTTdC,
+						rh700Pct,
+						rh500Pct,
+						shear06Kmh,
+						windGusts10mKmh,
+						surfacePressureHpa,
+						validoPara:
+							(indiceInstabilidade >= 0 ? times[indiceInstabilidade] : null) ??
+							gfsTimes[gfsIdx] ??
+							new Date().toISOString(),
+						fuso: "America/Sao_Paulo",
+						fonte: usouGfs
+							? "Open-Meteo / ECMWF IFS + GFS"
+							: "Open-Meteo / ECMWF IFS 0.25°",
+						consultadoEm: Date.now(),
+					};
 		const probs = data.hourly?.precipitation_probability || [];
 		const precips = data.hourly?.precipitation || [];
 

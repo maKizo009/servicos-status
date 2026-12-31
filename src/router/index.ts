@@ -671,6 +671,98 @@ export async function handleRequest(
 				});
 			}
 		}
+		// ===== Relatos rápidos de moradores (1 toque: ventania, chuva forte, granizo, passou ao lado) =====
+		if (path === "/api/relatos-tempo" && method === "GET") {
+			const { lerResumoRelatosTempo } = await import("../db.js");
+			const agora = Date.now();
+			const [ultimas3h, ultimas24h] = await Promise.all([
+				lerResumoRelatosTempo(agora - 3 * 3600_000),
+				lerResumoRelatosTempo(agora - 24 * 3600_000),
+			]);
+			return Response.json(
+				{ ultimas3h, ultimas24h, timestamp: agora },
+				{
+					headers: {
+						"Cache-Control": "public, max-age=30, s-maxage=30",
+					},
+				},
+			);
+		}
+		if (path === "/api/relatos-tempo" && method === "POST") {
+			const ip = getClientIp(req);
+			const { allowed, retryAfter } = checkRateLimitScope(ip, 10, "relatos");
+			if (!allowed) {
+				return new Response(
+					JSON.stringify({ error: "Muitas solicitações, aguarde um pouco", retryAfter }),
+					{
+						status: 429,
+						headers: {
+							"Content-Type": "application/json",
+							"Retry-After": String(retryAfter),
+						},
+					},
+				);
+			}
+			try {
+				const body = (await getReqJson(req)) as {
+					tipo?: string;
+					bairro?: string;
+					sessionId?: string;
+				};
+				const tipo = String(body?.tipo ?? "");
+				const TIPOS_VALIDOS = new Set([
+					"ventania",
+					"chuva_forte",
+					"granizo",
+					"passou_ao_lado",
+				]);
+				if (!TIPOS_VALIDOS.has(tipo)) {
+					return new Response(JSON.stringify({ error: "Tipo de relato inválido" }), {
+						status: 400,
+						headers: { "Content-Type": "application/json" },
+					});
+				}
+				const bairro = String(body?.bairro ?? "")
+					.replace(/[^\p{L}\p{N}\s'-]/gu, "")
+					.trim()
+					.slice(0, 50);
+				const { createHash } = await import("node:crypto");
+				const sessionKey = `${ip}|${String(body?.sessionId ?? "").slice(0, 64)}`;
+				const sessionHash = createHash("sha256")
+					.update(sessionKey)
+					.digest("hex")
+					.slice(0, 24);
+				const { lerResumoRelatosTempo, salvarRelatoTempo } = await import("../db.js");
+				const res = await salvarRelatoTempo(
+					tipo as import("../db.js").TipoRelatoTempo,
+					bairro,
+					sessionHash,
+				);
+				const agora = Date.now();
+				const [ultimas3h, ultimas24h] = await Promise.all([
+					lerResumoRelatosTempo(agora - 3 * 3600_000),
+					lerResumoRelatosTempo(agora - 24 * 3600_000),
+				]);
+				return Response.json(
+					{
+						status: res.duplicado ? "duplicado" : "ok",
+						saved: res.saved,
+						duplicado: res.duplicado,
+						ultimas3h,
+						ultimas24h,
+						timestamp: agora,
+					},
+					{ status: res.duplicado ? 200 : 201 },
+				);
+			} catch (err: unknown) {
+				const errMsg = err instanceof Error ? err.message : String(err);
+				logger.warn("Relato tempo inválido", { error: errMsg });
+				return new Response(JSON.stringify({ error: "Requisição inválida" }), {
+					status: 400,
+					headers: { "Content-Type": "application/json" },
+				});
+			}
+		}
 		// ===== Painel Admin (só o dono) =====
 		if (path === "/api/admin/login" && method === "POST") {
 			// Rate limit dedicado de login (5/min por IP), além do escopo

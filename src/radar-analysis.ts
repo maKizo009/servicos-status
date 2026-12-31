@@ -91,6 +91,12 @@ export interface RainCell {
 	trackedMovement?: MovementVector | null;
 	/** Em quantos frames consecutivos o núcleo aparece (1 = surgiu no último) */
 	framesVivo?: number;
+	/** Pixels do núcleo convectivo (≥ 38 dBZ) dentro desta célula/envelope */
+	corePixelCount?: number;
+	/** Pixels do envelope moderado (≥ 20 dBZ) que envolve este núcleo */
+	envelopePixelCount?: number;
+	/** Razão convectivo / envelope (0..1): queda indica transição para estratiforme/outflow */
+	ratioConvectivo?: number;
 }
 
 /**
@@ -546,6 +552,19 @@ export interface MovementVector {
 	 * "chegando em ~90 min" e o núcleo morria no caminho, sem aviso.
 	 */
 	tendencia?: "intensificando" | "estavel" | "enfraquecendo" | null;
+	/** ΔdBZ acumulado na janela rastreada (até 6 frames / ~50 min) */
+	deltaDbzJanela?: number | null;
+	/** Variação percentual de área do núcleo na janela rastreada (%): negativo = encolhendo */
+	deltaAreaPct?: number | null;
+	/** Variação percentual do envelope estratiforme (≥ 20 dBZ) na janela rastreada (%) */
+	deltaEnvelopePct?: number | null;
+	/**
+	 * Assinatura de dissipação com frente de rajada (outflow):
+	 * núcleo convectivo encolhendo/enfraquecendo enquanto o envelope estratiforme se expande ou persiste.
+	 */
+	sinalDissipacaoOutflow?: boolean;
+	/** Quantos pares consecutivos sustentam a cadeia rastreada */
+	paresRastreados?: number;
 }
 
 // ============ Classificação de pixel ============
@@ -820,10 +839,18 @@ export function analyzeTile(
 		if (dbz > maxDbz) maxDbz = dbz;
 	}
 
-	// Flood-fill (BFS) sobre pixels >= moderate → componentes conexos
+	// Flood-fill (BFS) sobre pixels >= moderate → componentes conexos.
+	// Em linhas de instabilidade (como frentes com escudo estratiforme amplo de
+	// 20–37 dBZ conectando vários núcleos ≥38 dBZ), fazemos uma segunda
+	// segmentação nos pixels convectivos (≥38 dBZ) para que cada núcleo forte
+	// mantenha seu próprio centroide e vetor — evitando que a cauda estratiforme
+	// puxe o centroide para trás e mascare a aproximação real.
 	const visited = new Uint8Array(n);
+	const coreVisited = new Uint8Array(n);
 	const cells: RainCell[] = [];
 	const queue: number[] = [];
+	const coreQueue: number[] = [];
+	const compHeavyPixels: number[] = [];
 
 	for (let start = 0; start < n; start++) {
 		if (visited[start] || dbzGrid[start] < INTENSITY_THRESHOLDS.moderate) {
@@ -832,6 +859,7 @@ export function analyzeTile(
 		// BFS a partir de `start`
 		visited[start] = 1;
 		queue.length = 0;
+		compHeavyPixels.length = 0;
 		queue.push(start);
 		let count = 0;
 		let sumDbz = 0;
@@ -849,6 +877,7 @@ export function analyzeTile(
 			sumX += px;
 			sumY += py;
 			if (dbz > cellMaxDbz) cellMaxDbz = dbz;
+			if (dbz >= INTENSITY_THRESHOLDS.heavy) compHeavyPixels.push(p);
 			for (const [dx, dy] of NEIGHBORS) {
 				const nx = px + dx;
 				const ny = py + dy;
@@ -862,6 +891,97 @@ export function analyzeTile(
 			}
 		}
 		if (count < minCellPixels) continue;
+
+		// Segmentação de sub-núcleos convectivos (≥ 38 dBZ) dentro do envelope moderado
+		if (compHeavyPixels.length >= minCellPixels) {
+			const subCores: Array<{
+				corePx: number;
+				sumDbz: number;
+				sumX: number;
+				sumY: number;
+				maxDbz: number;
+			}> = [];
+			for (const hp of compHeavyPixels) {
+				if (coreVisited[hp]) continue;
+				coreVisited[hp] = 1;
+				coreQueue.length = 0;
+				coreQueue.push(hp);
+				let corePx = 0;
+				let cSumDbz = 0;
+				let cSumX = 0;
+				let cSumY = 0;
+				let cMaxDbz = -100;
+				while (coreQueue.length > 0) {
+					const p = coreQueue.pop();
+					if (p === undefined) break;
+					const px = p % width;
+					const py = (p / width) | 0;
+					const dbz = dbzGrid[p];
+					corePx++;
+					cSumDbz += dbz;
+					cSumX += px;
+					cSumY += py;
+					if (dbz > cMaxDbz) cMaxDbz = dbz;
+					for (const [dx, dy] of NEIGHBORS) {
+						const nx = px + dx;
+						const ny = py + dy;
+						if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+						const np = ny * width + nx;
+						if (coreVisited[np] || dbzGrid[np] < INTENSITY_THRESHOLDS.heavy) {
+							continue;
+						}
+						coreVisited[np] = 1;
+						coreQueue.push(np);
+					}
+				}
+				if (corePx >= minCellPixels) {
+					subCores.push({
+						corePx,
+						sumDbz: cSumDbz,
+						sumX: cSumX,
+						sumY: cSumY,
+						maxDbz: cMaxDbz,
+					});
+				}
+			}
+
+			// Se há múltiplos núcleos convectivos numa linha de instabilidade OU
+			// um núcleo cercado por amplo escudo estratiforme (>2.5× o tamanho do núcleo),
+			// emite cada núcleo convectivo separadamente com seu centroide real.
+			if (
+				subCores.length > 1 ||
+				(subCores.length === 1 && count > subCores[0].corePx * 2.5)
+			) {
+				for (const sc of subCores) {
+					const centroidX = sc.sumX / sc.corePx;
+					const centroidY = sc.sumY / sc.corePx;
+					const { lat, lon } = pixelToLatLon(
+						bounds,
+						(centroidX * 256) / width,
+						(centroidY * 256) / height,
+					);
+					const intensity = intensityFromDbz(sc.maxDbz) as Exclude<
+						RainIntensity,
+						"none"
+					>;
+					cells.push({
+						intensity,
+						pixelCount: sc.corePx,
+						corePixelCount: sc.corePx,
+						envelopePixelCount: count,
+						ratioConvectivo: Math.round((sc.corePx / count) * 1000) / 1000,
+						maxDbz: sc.maxDbz,
+						meanDbz: sc.sumDbz / sc.corePx,
+						centroidX,
+						centroidY,
+						lat,
+						lon,
+					});
+				}
+				continue;
+			}
+		}
+
 		const centroidX = sumX / count;
 		const centroidY = sumY / count;
 		// Mosaico tem width = tiles*tileSize px; o tile "pai" tem 256 px por
@@ -879,6 +999,12 @@ export function analyzeTile(
 		cells.push({
 			intensity,
 			pixelCount: count,
+			corePixelCount: compHeavyPixels.length,
+			envelopePixelCount: count,
+			ratioConvectivo:
+				count > 0
+					? Math.round((compHeavyPixels.length / count) * 1000) / 1000
+					: 0,
 			maxDbz: cellMaxDbz,
 			meanDbz: sumDbz / count,
 			centroidX,
@@ -1180,16 +1306,112 @@ export function tendenciaIntensidade(
  */
 export function markDuracao(analyses: FrameAnalysis[]): void {
 	const latest = analyses[analyses.length - 1];
-	const mid = analyses[analyses.length - 2];
-	for (const cell of latest?.cells ?? []) {
+	if (!latest) return;
+	for (const cell of latest.cells) {
 		const m1 = cell.trackedMovement;
 		cell.framesVivo = 1;
-		if (!m1 || !mid) continue;
-		const anterior = mid.cells.find(
-			(c) => haversineKm(c.lat, c.lon, m1.fromLat, m1.fromLon) < 1,
-		);
-		if (!anterior) continue;
-		cell.framesVivo = anterior.trackedMovement ? 3 : 2;
+		if (!m1 || analyses.length < 2) continue;
+
+		// Caminha para trás por toda a cadeia de frames analisados (até 6 frames / ~50 min)
+		const history: RainCell[] = [cell];
+		let cur = cell;
+		for (let idx = analyses.length - 2; idx >= 0; idx--) {
+			const mv = cur.trackedMovement;
+			if (!mv) break;
+			const prev = analyses[idx].cells.find(
+				(c) => haversineKm(c.lat, c.lon, mv.fromLat, mv.fromLon) < 1,
+			);
+			if (!prev) break;
+			history.push(prev);
+			cur = prev;
+		}
+		history.reverse(); // do mais antigo para o mais recente
+		cell.framesVivo = history.length;
+
+		if (history.length >= 2) {
+			const oldest = history[0];
+			const deltaDbzJanela =
+				Math.round((cell.maxDbz - oldest.maxDbz) * 10) / 10;
+			const oldestCore = oldest.corePixelCount || oldest.pixelCount;
+			const newestCore = cell.corePixelCount || cell.pixelCount;
+			const deltaAreaPct =
+				oldestCore > 0
+					? Math.round(((newestCore - oldestCore) / oldestCore) * 100)
+					: null;
+			const oldestEnv = oldest.envelopePixelCount || oldest.pixelCount;
+			const newestEnv = cell.envelopePixelCount || cell.pixelCount;
+			const deltaEnvelopePct =
+				oldestEnv > 0
+					? Math.round(((newestEnv - oldestEnv) / oldestEnv) * 100)
+					: null;
+			const deltaRatio =
+				cell.ratioConvectivo != null && oldest.ratioConvectivo != null
+					? cell.ratioConvectivo - oldest.ratioConvectivo
+					: null;
+
+			// Assinatura clássica de dissipação / frente de rajada (outflow):
+			// núcleo convectivo encolhendo/enfraquecendo enquanto o escudo
+			// estratiforme (≥ 20 dBZ) cresce ou persiste.
+			const nucleoEncolhendo =
+				(deltaAreaPct != null && deltaAreaPct <= -20 && deltaDbzJanela <= -2) ||
+				deltaDbzJanela <= -5;
+			const escudoExpandindo =
+				(deltaEnvelopePct != null && deltaEnvelopePct >= 5) ||
+				(deltaRatio != null && deltaRatio <= -0.08);
+			const sinalDissipacaoOutflow = nucleoEncolhendo && escudoExpandindo;
+
+			// Refina tendência na janela mais longa sem sobrescrever salto forte no último passo
+			let tendencia = m1.tendencia ?? null;
+			if (history.length >= 3 && tendencia === "estavel") {
+				if (
+					deltaDbzJanela <= -5 ||
+					(deltaDbzJanela <= -3 && deltaAreaPct != null && deltaAreaPct <= -25)
+				) {
+					tendencia = "enfraquecendo";
+				} else if (
+					deltaDbzJanela >= 5 ||
+					(deltaDbzJanela >= 3 && deltaAreaPct != null && deltaAreaPct >= 30)
+				) {
+					tendencia = "intensificando";
+				}
+			}
+
+			// Suaviza vetor de deslocamento usando os últimos 2-3 passos quando consistentes
+			// (reduz ruído de centroide em linhas de instabilidade de 10 em 10 min)
+			let smoothedDir = m1.directionDeg;
+			let smoothedSpeed = m1.speedKmh;
+			if (!m1.reversal && history.length >= 3) {
+				const spanStart = history[Math.max(0, history.length - 3)];
+				const spanFrame = analyses[analyses.length - Math.min(3, history.length)];
+				const dtMin = spanFrame ? (latest.time - spanFrame.time) / 60_000 : 0;
+				const distSpan = haversineKm(spanStart.lat, spanStart.lon, cell.lat, cell.lon);
+				const spanSpeed = dtMin > 0 ? (distSpan / dtMin) * 60 : 0;
+				if (dtMin > 0 && spanSpeed <= 150) {
+					const spanDir =
+						((Math.atan2(cell.lon - spanStart.lon, cell.lat - spanStart.lat) *
+							180) /
+							Math.PI +
+							360) %
+						360;
+					if (angleDeltaDeg(m1.directionDeg, spanDir) <= 75) {
+						smoothedDir = Math.round(spanDir);
+						smoothedSpeed = Math.round(spanSpeed * 10) / 10;
+					}
+				}
+			}
+
+			cell.trackedMovement = {
+				...m1,
+				directionDeg: smoothedDir,
+				speedKmh: smoothedSpeed,
+				tendencia,
+				deltaDbzJanela,
+				deltaAreaPct,
+				deltaEnvelopePct,
+				sinalDissipacaoOutflow,
+				paresRastreados: history.length - 1,
+			};
+		}
 	}
 }
 
@@ -1375,7 +1597,7 @@ export async function analyzeRadarNowcast(
 	const norm = normalizeRegion(region, tileSize);
 	const analyses: FrameAnalysis[] = [];
 	let db: Awaited<ReturnType<typeof getDbClient>> | null = null;
-	const keys = frames.map((frame) => JSON.stringify(["v1", host, frame.path, frame.time, region, tileSize, smooth]));
+	const keys = frames.map((frame) => JSON.stringify(["v2", host, frame.path, frame.time, region, tileSize, smooth]));
 	const cachedFrames = new Map<string, FrameAnalysis>();
 	try {
 		db = await getDbClient();
@@ -1433,6 +1655,7 @@ export async function analyzeRadarNowcast(
 		return {
 			analyzedAt: Date.now(),
 			frames: [],
+			framesTotal: 0,
 			movement: null,
 			currentMaxDbz: -100,
 			currentDominant: "none",
@@ -1448,13 +1671,10 @@ export async function analyzeRadarNowcast(
 	// Rumo invertido entre pares consecutivos = ruído → descarta o vetor
 	// (antes virava "núcleo voltando pra Ipiranga", impossível).
 	markReversals(analyses);
-	// Idade do núcleo em frames (1 = surgiu agora) para o texto do card.
+	// Idade do núcleo em frames e tendências na janela (ΔdBZ, ΔÁrea, outflow).
 	markDuracao(analyses);
 
-	// Movimento global: o do núcleo mais intenso do último frame (retrocompatível)
 	const latest = analyses[analyses.length - 1];
-	const globalMovement =
-		latest.cells.find((c) => c.trackedMovement)?.trackedMovement ?? null;
 
 	const dominant =
 		latest.cells.find((c) => c.intensity !== "light")?.intensity ??
@@ -1467,13 +1687,30 @@ export async function analyzeRadarNowcast(
 			? assessAllThreats(latest.cells, target.lat, target.lon, tileSize)
 			: [];
 
+	// Movimento global: prioriza a ameaça relevante para Ipiranga (alert → watch
+	// → aproximando → mais próxima com movimento), evitando exibir o vetor de um
+	// núcleo distante ou de outro quadrante quando há linha avançando sobre a cidade.
+	const primaryThreat =
+		threats.find((t) => t.relevanceZone === "alert" && t.movement) ??
+		threats.find((t) => t.relevanceZone === "watch" && t.movement) ??
+		threats.find((t) => t.threat?.approach === "approaching" && t.movement) ??
+		threats.find((t) => t.movement) ??
+		null;
+	const globalMovement =
+		primaryThreat?.movement ??
+		latest.cells.find((c) => c.trackedMovement)?.trackedMovement ??
+		null;
+
+	const nearestStrong = threats.length > 0 ? nearestStrongThreat(threats) : null;
+
 	return {
 		analyzedAt: Date.now(),
 		frames: analyses,
+		framesTotal: analyses.length,
 		movement: globalMovement,
 		currentMaxDbz: latest.maxDbz,
 		currentDominant: dominant,
-		nearestCell: latest.cells[0] ?? null,
+		nearestCell: nearestStrong ?? latest.cells[0] ?? null,
 		threats,
 	};
 }

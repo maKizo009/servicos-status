@@ -184,8 +184,18 @@ export interface WeatherState {
 	 */
 	nearestThreatApproach?: "approaching" | "receding" | "crossing" | null;
 	hourlyForecast: HourlyForecastPoint[];
-	/** Previsão horária do ambiente, informativa; não integra os alertas. */
-	instabilidade?: { cape: number | null; cin: number | null; validoPara: string; fuso: string; fonte: string; consultadoEm: number } | null;
+	/** Previsão horária do ambiente convectivo (CAPE, CIN, cisalhamento, ar seco em altitude). */
+	instabilidade?: import("./convective-indices.js").InstabilidadeAtmosferica | null;
+	/** Análise de tendência de topos no satélite GOES-19 IR (esfriando vs. aquecendo). */
+	goesSatelite?: import("./convective-indices.js").GoesSatelliteAnalysis | null;
+	/** Tendência de descargas elétricas no GOES-19 GLM (lightning jump vs. queda). */
+	raiosGlm?: import("./convective-indices.js").GlmLightningAnalysis | null;
+	/** Sentinela a barlavento (Guarapuava/Irati/Prudentópolis/Ivaí — rajadas, ΔT, ΔP). */
+	barlavento?: import("./convective-indices.js").BarlaventoAnalysis | null;
+	/** Diagnóstico consolidado de sustentação do núcleo vs. risco de frente de rajada. */
+	diagnosticoTempestade?: import("./convective-indices.js").StormDiagnosis | null;
+	/** Resumo público do histórico local de dissipação e relatos de moradores. */
+	historicoDissipacao?: import("./convective-indices.js").HistoricoDissipacaoPublico | null;
 	/**
 	 * Resultado REAL do fetch do Open-Meteo (30/09/2026). O fallback de
 	 * `fetchCurrentWeather` inventa temperatura padrão quando a API falha —
@@ -206,7 +216,7 @@ export interface WeatherState {
 			| "nvidia_nim_vision"
 			| "heuristic"
 			| "openrouter"
-		| "nvidia_nim";
+			| "nvidia_nim";
 		generatedAt: number;
 	} | null;
 	/** Chuva em tempo real dos pluviômetros CEMADEN de Ipiranga (fonte pública). */

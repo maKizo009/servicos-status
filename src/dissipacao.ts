@@ -52,6 +52,16 @@ export interface AmostraNucleo {
 	/** Chuva acumulada medida na estação no ciclo (mm) */
 	chuva1hMm: number | null;
 	chuva6hMm: number | null;
+	/** Contexto atmosférico e de tendência opcional (calibração Serra da Esperança) */
+	capeJkg?: number | null;
+	cinJkg?: number | null;
+	shear06Kmh?: number | null;
+	rh500Pct?: number | null;
+	spreadTTdC?: number | null;
+	deltaAreaPct?: number | null;
+	quadranteOeste?: boolean | null;
+	tendenciaRaios?: string | null;
+	tendenciaTopo?: string | null;
 }
 
 /** Ciclos são de ~10 min: duas amostras com mais que isso de intervalo não são o
@@ -114,6 +124,8 @@ export interface Episodio {
 	kindFinal: string;
 	/** Último avistamento recente: episódio ainda em curso (desfecho em_aberto) */
 	emAberto?: boolean;
+	/** Origem no setor oeste de Ipiranga (Guarapuava / Serra da Esperança) */
+	quadranteOeste?: boolean;
 }
 
 function distanciaKm(
@@ -248,6 +260,9 @@ export function fecharEpisodio(lista: AmostraNucleo[]): Episodio {
 		chuvaNoEpisodioMm,
 		desfecho: "sumiu_antes_de_chegar",
 		kindFinal: ultima.kind,
+		quadranteOeste:
+			primeira.quadranteOeste ??
+			(primeira.lon < -50.68 && Math.abs(primeira.lat - -25.0244) < 1.3),
 	};
 	ep.desfecho = desfechoDoEpisodio(ep);
 	return ep;
@@ -427,3 +442,44 @@ export function resumoDissipacao(eps: Episodio[]): ResumoDissipacao {
 		isoladosComDado: concluidos.filter((e) => e.isoladoTotal > 0).length,
 	};
 }
+
+/**
+ * Resumo público do histórico local de dissipação ("fator Serra da Esperança"):
+ * sem coordenadas/detalhes operacionais brutos, apenas taxas agregadas para o
+ * dashboard e calibração do diagnóstico de tempestade.
+ */
+export function resumoDissipacaoPublico(
+	eps: Episodio[],
+	dias = 30,
+	relatosUltimas24h?: {
+		total: number;
+		ventania: number;
+		chuvaForte: number;
+		granizo: number;
+		passouAoLado: number;
+	},
+): import("./convective-indices.js").HistoricoDissipacaoPublico {
+	const r = resumoDissipacao(eps);
+	const concluidos = eps.filter((e) => e.desfecho !== "em_aberto");
+	const oeste = concluidos.filter((e) => e.quadranteOeste === true);
+	const oesteEnfraqueceu = oeste.filter(
+		(e) =>
+			e.deltaDbz <= -QUEDA_RELEVANTE_DBZ ||
+			e.desfecho === "dissipou_no_caminho" ||
+			e.desfecho === "chegou_seco",
+	).length;
+	const pctOesteEnfraqueceu =
+		oeste.length === 0
+			? 0
+			: Math.round((oesteEnfraqueceu / oeste.length) * 1000) / 10;
+	return {
+		dias,
+		episodiosConcluidos: r.concluidos,
+		pctEnfraqueceu: r.pctEnfraqueceu,
+		pctChegouMolhando: r.pctChegouMolhando,
+		episodiosOeste: oeste.length,
+		pctOesteEnfraqueceu,
+		...(relatosUltimas24h ? { relatosUltimas24h } : {}),
+	};
+}
+

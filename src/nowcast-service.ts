@@ -53,9 +53,12 @@ export const TARGET_IPIRANGA = { lat: -25.0244, lon: -50.5847 } as const;
 
 let cached: { result: NowcastResult; at: number; frameKey: string } | null = null;
 
-/** Chave do trio de frames analisados (path é único por frame do RainViewer). */
+/** Janela de 6 frames (~50 min) para capturar evolução de área, dBZ e rumo estável. */
+export const NOWCAST_FRAME_COUNT = 6;
+
+/** Chave do lote de frames analisados (path é único por frame do RainViewer). */
 function frameKeyOf(frames: { path: string }[]): string {
-	return frames.slice(-3).map((f) => f.path).join("|");
+	return frames.slice(-NOWCAST_FRAME_COUNT).map((f) => f.path).join("|");
 }
 
 export async function getRadarNowcast(): Promise<NowcastResult> {
@@ -72,10 +75,9 @@ export async function getRadarNowcast(): Promise<NowcastResult> {
 		}
 
 		// 1b. MESMOS FRAMES que a última análise (04/10/2026): o ciclo de 10 min
-		// às vezes pisa duas vezes no mesmo trio de frames (dois gatilhos, retry
-		// do vigia, instância quente). Reanalisar 48 tiles custa ~2.5 s de CPU
-		// (medido) para o MESMO resultado — se o frame mais novo não mudou, o
-		// nowcast anterior ainda é a leitura correta do radar.
+		// às vezes pisa duas vezes no mesmo lote de frames (dois gatilhos, retry
+		// do vigia, instância quente). Reanalisar tiles custa CPU para o MESMO
+		// resultado — se o frame mais novo não mudou, reusamos o nowcast anterior.
 		const key = frameKeyOf(radar.radar.past);
 		if (cached && cached.frameKey === key) {
 			cached.at = Date.now();
@@ -85,14 +87,15 @@ export async function getRadarNowcast(): Promise<NowcastResult> {
 			return cached.result;
 		}
 
-		// 2. analisa os 3 frames mais recentes do grid 4x4 da região,
+		// 2. analisa os 6 frames mais recentes do grid 4x4 da região (~50 min),
 		//    avaliando TODOS os núcleos fortes contra Ipiranga.
 		//    Tiles 512px sem suavização (ANALYSIS_*): 4x pixels + cor pura.
+		//    O radar_frame_cache no Turso faz hit em 5 dos 6 frames a cada ciclo.
 		const result = await analyzeRadarNowcast(
 			radar.host,
 			radar.radar.past,
 			REGION_GRID,
-			3,
+			NOWCAST_FRAME_COUNT,
 			TARGET_IPIRANGA,
 			ANALYSIS_TILE_PX,
 			ANALYSIS_SMOOTH,
