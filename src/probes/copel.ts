@@ -92,16 +92,25 @@ function extrairEquipesMunicipio(
 	};
 }
 
-export async function checkCopel(
-	apiUrl: string,
-	municipio: string,
-	timeoutMs: number,
-	tracker: EventTracker,
-): Promise<CopelCheckResult> {
-	const allOutages: CopelOutage[] = [];
-	const newOutages: CopelOutage[] = [];
-	let operacao: CopelOperationSummary | undefined;
+export interface CopelParanaRaw {
+	consultaOk: boolean;
+	ocorrencias: Record<string, unknown>[];
+	equipesRaw: RawCopelEquipe[];
+	mediaEquipes24h: number;
+	picoEquipes24h: number;
+	nivelContingencia: string;
+	estagioOperacao: string;
+	atualizacaoContingencia: string | null;
+}
 
+/**
+ * Busca o payload estadual da Copel (PR inteiro) 1 única vez.
+ * Permite projetar N municípios em memória com 0 requisições extras.
+ */
+export async function fetchCopelParanaRaw(
+	apiUrl: string,
+	timeoutMs: number,
+): Promise<CopelParanaRaw> {
 	try {
 		const contingenciaUrl = apiUrl.includes("/mapa_poligonos_data")
 			? apiUrl.replace(/\/mapa_poligonos_data(?:\?.*)?$/, "/contingencia_copel")
@@ -122,7 +131,16 @@ export async function checkCopel(
 
 		if (!resp.ok) {
 			logger.warn("COPEL API returned non-ok status", { status: resp.status });
-			return { allOutages: [], newOutages: [], consultaOk: false };
+			return {
+				consultaOk: false,
+				ocorrencias: [],
+				equipesRaw: [],
+				mediaEquipes24h: 0,
+				picoEquipes24h: 0,
+				nivelContingencia: "branco",
+				estagioOperacao: "Normal",
+				atualizacaoContingencia: null,
+			};
 		}
 
 		const data = (await resp.json()) as {
@@ -135,48 +153,21 @@ export async function checkCopel(
 		// quebrada (a API sempre manda a lista, mesmo vazia).
 		if (!Array.isArray(data.ocorrencias)) {
 			logger.warn("COPEL API: resposta sem lista de ocorrências");
-			return { allOutages: [], newOutages: [], consultaOk: false };
-		}
-		const ocorrencias = data.ocorrencias;
-
-		const targetMunicipio = normalizeString(municipio);
-
-		for (const oc of ocorrencias) {
-			const mun = normalizeString((oc.municipio as string) ?? "");
-			if (mun !== targetMunicipio) continue;
-
-			const lat = parseCoord(oc.latitude);
-			const lon = parseCoord(oc.longitude);
-
-			const outage: CopelOutage = {
-				idOcorrencia: (oc.id_ocorrencia as string) ?? "",
-				numeroSequencial: (oc.numero_sequencial as string) ?? "",
-				municipio: (oc.municipio as string) ?? "",
-				bairro: (oc.bairro as string) ?? "",
-				ehProgramada: (oc.eh_programada as boolean) ?? false,
-				tipoPrincipal: (oc.tipo_principal as string) ?? "",
-				tipoEvento: (oc.tipo_evento as string) ?? "",
-				dataInicio: (oc.data_inicio as string) ?? "",
-				previsaoRestabelecimento:
-					(oc.previsao_restabelecimento as string | null) ?? null,
-				faixaDuracao: (oc.faixa_duracao as string) ?? "",
-				statusEquipe: (oc.status_equipe as string) ?? "",
-				qtdConsumidores: (oc.qtd_consumidores as number) ?? 0,
-				equipeId: (oc.equipe_id as string) ?? "",
-				...(lat !== null ? { latitude: lat } : {}),
-				...(lon !== null ? { longitude: lon } : {}),
-				...(typeof oc.tem_nds === "boolean" ? { temNds: oc.tem_nds } : {}),
+			return {
+				consultaOk: false,
+				ocorrencias: [],
+				equipesRaw: [],
+				mediaEquipes24h: 0,
+				picoEquipes24h: 0,
+				nivelContingencia: "branco",
+				estagioOperacao: "Normal",
+				atualizacaoContingencia: null,
 			};
-
-			allOutages.push(outage);
 		}
 
-		// Extrai dados operacionais adicionais do painel RN 1.137 (equipes e contingência)
-		const equipesRaw = Array.isArray(data.equipes) ? data.equipes : [];
 		let nivelContingencia = "branco";
 		let estagioOperacao = "Normal";
 		let atualizacaoContingencia: string | null = null;
-
 		if (contResp && contResp.ok) {
 			try {
 				const contJson = (await contResp.json()) as {
@@ -195,65 +186,131 @@ export async function checkCopel(
 			}
 		}
 
-		if (
-			equipesRaw.length > 0 ||
-			typeof data.media_equipes_24h === "number" ||
-			typeof data.pico_equipes_24h === "number" ||
-			atualizacaoContingencia !== null
-		) {
-			const eqInfo = extrairEquipesMunicipio(
-				equipesRaw,
-				allOutages,
-				targetMunicipio,
-			);
-			operacao = {
-				...eqInfo,
-				mediaEquipes24h: Number(data.media_equipes_24h) || 0,
-				picoEquipes24h: Number(data.pico_equipes_24h) || 0,
-				estagioOperacao,
-				nivelContingencia,
-				atualizacaoContingencia,
-			};
-		}
-
-		// A Copel pode devolver várias linhas para a mesma ocorrência. Procura
-		// primeiro qualquer chave antiga do grupo antes de migrar sua identidade.
-		const grupos = new Map<string, CopelOutage[]>();
-		for (const outage of allOutages) {
-			if (!(outage.tipoPrincipal || "").toUpperCase().includes("INTERRUPCAO")) continue;
-			const identidade = outage.idOcorrencia || outage.numeroSequencial;
-			const hash = identidade
-				? makeHash(identidade)
-				: makeHash(outage.municipio, outage.bairro, outage.dataInicio);
-			const grupo = grupos.get(hash) ?? [];
-			grupo.push(outage);
-			grupos.set(hash, grupo);
-		}
-		for (const [hash, grupo] of grupos) {
-			const conhecida = tracker.isKnown("copel_id", hash) || grupo.some((outage) =>
-				tracker.isKnown("copel", makeHash(outage.idOcorrencia, outage.numeroSequencial, outage.dataInicio, outage.bairro, String(outage.qtdConsumidores))),
-			);
-			if (!tracker.isKnown("copel_id", hash)) await tracker.markKnown("copel_id", hash);
-			if (!conhecida && grupo[0]) {
-				newOutages.push({
-					...grupo[0],
-					bairro: [...new Set(grupo.map((o) => o.bairro).filter(Boolean))].join(", "),
-					qtdConsumidores: grupo.reduce((soma, o) => soma + (Number(o.qtdConsumidores) || 0), 0),
-				});
-			}
-		}
-
-		if (allOutages.length > 0) {
-			logger.info("COPEL: ocorrências ativas encontradas", {
-				total: allOutages.length,
-				novas: newOutages.length,
-				municipio,
-			});
-		}
+		return {
+			consultaOk: true,
+			ocorrencias: data.ocorrencias,
+			equipesRaw: Array.isArray(data.equipes) ? data.equipes : [],
+			mediaEquipes24h: Number(data.media_equipes_24h) || 0,
+			picoEquipes24h: Number(data.pico_equipes_24h) || 0,
+			nivelContingencia,
+			estagioOperacao,
+			atualizacaoContingencia,
+		};
 	} catch (err: unknown) {
 		const msg = err instanceof Error ? err.message : String(err);
 		logger.error("Erro ao verificar COPEL", { error: msg });
+		return {
+			consultaOk: false,
+			ocorrencias: [],
+			equipesRaw: [],
+			mediaEquipes24h: 0,
+			picoEquipes24h: 0,
+			nivelContingencia: "branco",
+			estagioOperacao: "Normal",
+			atualizacaoContingencia: null,
+		};
+	}
+}
+
+/** Projeta o payload estadual da Copel para um município específico. */
+export async function extractCopelForMunicipio(
+	raw: CopelParanaRaw,
+	municipio: string,
+	tracker: EventTracker,
+): Promise<CopelCheckResult> {
+	if (!raw.consultaOk) {
 		return { allOutages: [], newOutages: [], consultaOk: false };
+	}
+	const allOutages: CopelOutage[] = [];
+	const newOutages: CopelOutage[] = [];
+	let operacao: CopelOperationSummary | undefined;
+
+	const targetMunicipio = normalizeString(municipio);
+
+	for (const oc of raw.ocorrencias) {
+		const mun = normalizeString((oc.municipio as string) ?? "");
+		if (mun !== targetMunicipio) continue;
+
+		const lat = parseCoord(oc.latitude);
+		const lon = parseCoord(oc.longitude);
+
+		const outage: CopelOutage = {
+			idOcorrencia: (oc.id_ocorrencia as string) ?? "",
+			numeroSequencial: (oc.numero_sequencial as string) ?? "",
+			municipio: (oc.municipio as string) ?? "",
+			bairro: (oc.bairro as string) ?? "",
+			ehProgramada: (oc.eh_programada as boolean) ?? false,
+			tipoPrincipal: (oc.tipo_principal as string) ?? "",
+			tipoEvento: (oc.tipo_evento as string) ?? "",
+			dataInicio: (oc.data_inicio as string) ?? "",
+			previsaoRestabelecimento:
+				(oc.previsao_restabelecimento as string | null) ?? null,
+			faixaDuracao: (oc.faixa_duracao as string) ?? "",
+			statusEquipe: (oc.status_equipe as string) ?? "",
+			qtdConsumidores: (oc.qtd_consumidores as number) ?? 0,
+			equipeId: (oc.equipe_id as string) ?? "",
+			...(lat !== null ? { latitude: lat } : {}),
+			...(lon !== null ? { longitude: lon } : {}),
+			...(typeof oc.tem_nds === "boolean" ? { temNds: oc.tem_nds } : {}),
+		};
+
+		allOutages.push(outage);
+	}
+
+	if (
+		raw.equipesRaw.length > 0 ||
+		raw.mediaEquipes24h > 0 ||
+		raw.picoEquipes24h > 0 ||
+		raw.atualizacaoContingencia !== null
+	) {
+		const eqInfo = extrairEquipesMunicipio(
+			raw.equipesRaw,
+			allOutages,
+			targetMunicipio,
+		);
+		operacao = {
+			...eqInfo,
+			mediaEquipes24h: raw.mediaEquipes24h,
+			picoEquipes24h: raw.picoEquipes24h,
+			estagioOperacao: raw.estagioOperacao,
+			nivelContingencia: raw.nivelContingencia,
+			atualizacaoContingencia: raw.atualizacaoContingencia,
+		};
+	}
+
+	// A Copel pode devolver várias linhas para a mesma ocorrência. Procura
+	// primeiro qualquer chave antiga do grupo antes de migrar sua identidade.
+	const grupos = new Map<string, CopelOutage[]>();
+	for (const outage of allOutages) {
+		if (!(outage.tipoPrincipal || "").toUpperCase().includes("INTERRUPCAO")) continue;
+		const identidade = outage.idOcorrencia || outage.numeroSequencial;
+		const hash = identidade
+			? makeHash(identidade)
+			: makeHash(outage.municipio, outage.bairro, outage.dataInicio);
+		const grupo = grupos.get(hash) ?? [];
+		grupo.push(outage);
+		grupos.set(hash, grupo);
+	}
+	for (const [hash, grupo] of grupos) {
+		const conhecida = tracker.isKnown("copel_id", hash) || grupo.some((outage) =>
+			tracker.isKnown("copel", makeHash(outage.idOcorrencia, outage.numeroSequencial, outage.dataInicio, outage.bairro, String(outage.qtdConsumidores))),
+		);
+		if (!tracker.isKnown("copel_id", hash)) await tracker.markKnown("copel_id", hash);
+		if (!conhecida && grupo[0]) {
+			newOutages.push({
+				...grupo[0],
+				bairro: [...new Set(grupo.map((o) => o.bairro).filter(Boolean))].join(", "),
+				qtdConsumidores: grupo.reduce((soma, o) => soma + (Number(o.qtdConsumidores) || 0), 0),
+			});
+		}
+	}
+
+	if (allOutages.length > 0) {
+		logger.info("COPEL: ocorrências ativas encontradas", {
+			total: allOutages.length,
+			novas: newOutages.length,
+			municipio,
+		});
 	}
 
 	return {
@@ -262,4 +319,14 @@ export async function checkCopel(
 		consultaOk: true,
 		...(operacao ? { operacao } : {}),
 	};
+}
+
+export async function checkCopel(
+	apiUrl: string,
+	municipio: string,
+	timeoutMs: number,
+	tracker: EventTracker,
+): Promise<CopelCheckResult> {
+	const raw = await fetchCopelParanaRaw(apiUrl, timeoutMs);
+	return extractCopelForMunicipio(raw, municipio, tracker);
 }

@@ -136,40 +136,52 @@ export interface SaneparCheckResult {
 	consultaOk: boolean;
 }
 
-export async function checkSanepar(
+export interface SaneparParanaRaw {
+	consultaOk: boolean;
+	htmls: string[];
+}
+
+/** Busca os displays estaduais da Sanepar 1 única vez. */
+export async function fetchSaneparParanaRaw(
 	viewsAjaxUrl: string,
 	pageUrl: string,
 	viewName: string,
 	displays: string[],
 	timeoutMs: number,
-	municipio: string,
-	tracker: EventTracker,
-): Promise<SaneparCheckResult> {
-	const allInterruptions: SaneparInterruption[] = [];
-	const newInterruptions: SaneparInterruption[] = [];
+): Promise<SaneparParanaRaw> {
 	const domIds = await getSaneparViewDomIds(pageUrl, timeoutMs);
-
 	if (domIds.length === 0) {
 		logger.warn("Sanepar: nenhum view_dom_id encontrado");
-		return { allInterruptions: [], newInterruptions: [], consultaOk: false };
+		return { consultaOk: false, htmls: [] };
 	}
 
-	// Quantos displays foram lidos de fato: lista vazia por falha de leitura não
-	// pode virar "abastecimento normal" no site (falha silenciosa).
-	let displaysLidos = 0;
+	const htmls: string[] = [];
 	for (let i = 0; i < Math.min(domIds.length, displays.length); i++) {
-		const display = displays[i];
-		const domId = domIds[i];
 		const html = await fetchSaneparDisplay(
 			viewsAjaxUrl,
 			viewName,
-			display,
-			domId,
+			displays[i],
+			domIds[i],
 			timeoutMs,
 		);
-		if (!html) continue;
-		displaysLidos++;
+		if (html) htmls.push(html);
+	}
+	return { consultaOk: htmls.length > 0, htmls };
+}
 
+/** Projeta o HTML estadual da Sanepar para um município específico. */
+export function extractSaneparForMunicipio(
+	raw: SaneparParanaRaw,
+	municipio: string,
+	tracker: EventTracker,
+): SaneparCheckResult {
+	if (!raw.consultaOk) {
+		return { allInterruptions: [], newInterruptions: [], consultaOk: false };
+	}
+	const allInterruptions: SaneparInterruption[] = [];
+	const newInterruptions: SaneparInterruption[] = [];
+
+	for (const html of raw.htmls) {
 		const interruptions = parseSaneparHtml(html, municipio);
 		for (const intr of interruptions) {
 			allInterruptions.push(intr);
@@ -185,12 +197,32 @@ export async function checkSanepar(
 		logger.info("Sanepar: interrupções encontradas", {
 			total: allInterruptions.length,
 			novas: newInterruptions.length,
+			municipio,
 		});
 	}
 
 	return {
 		allInterruptions,
 		newInterruptions,
-		consultaOk: displaysLidos > 0,
+		consultaOk: true,
 	};
+}
+
+export async function checkSanepar(
+	viewsAjaxUrl: string,
+	pageUrl: string,
+	viewName: string,
+	displays: string[],
+	timeoutMs: number,
+	municipio: string,
+	tracker: EventTracker,
+): Promise<SaneparCheckResult> {
+	const raw = await fetchSaneparParanaRaw(
+		viewsAjaxUrl,
+		pageUrl,
+		viewName,
+		displays,
+		timeoutMs,
+	);
+	return extractSaneparForMunicipio(raw, municipio, tracker);
 }

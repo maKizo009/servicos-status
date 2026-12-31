@@ -208,5 +208,86 @@ describe("persistência agnóstica de municípios e push multi-cidade no SQLite"
 		expect(subPg.map((s) => s.endpoint)).toEqual([ep]);
 		expect(subIp.map((s) => s.endpoint)).toEqual([ep]);
 		expect(subImb.length).toBe(0);
+
+		// Valida prova de posse das chaves em salvarMunicipiosPush / obterMunicipiosPush
+		const pushMod = await import("../src/push.js");
+		const negado = await pushMod.salvarMunicipiosPush(
+			{ endpoint: ep, keys: { p256dh: "errada", auth: "errada" } },
+			["imbituva"],
+		);
+		expect(negado.ok).toBe(false);
+
+		const aceito = await pushMod.salvarMunicipiosPush(
+			{ endpoint: ep, keys: { p256dh: "chaveP256dhTeste", auth: "chaveAuthTeste" } },
+			["ponta-grossa", "imbituva", "cidade-inexistente"],
+		);
+		expect(aceito.ok).toBe(true);
+		expect(aceito.municipios).toEqual(["ponta-grossa", "imbituva"]);
+
+		const lidos = await pushMod.obterMunicipiosPush({
+			endpoint: ep,
+			keys: { p256dh: "chaveP256dhTeste", auth: "chaveAuthTeste" },
+		});
+		expect(lidos.ok).toBe(true);
+		expect(lidos.municipios).toEqual(["imbituva", "ponta-grossa"]);
+	});
+
+	test("projetarNowcastParaMunicipio reprojeta células já decodificadas para Ponta Grossa sem decodificar PNG", async () => {
+		const { projetarNowcastParaMunicipio } = await import("../src/sync-municipios.js");
+		const baseTs = Date.UTC(2026, 11, 31, 20, 0, 0);
+		const baseNowcast = {
+			analyzedAt: baseTs,
+			frames: [
+				{
+					time: baseTs,
+					maxDbz: 51,
+					coverage: 0.12,
+					cells: [
+						{
+							intensity: "extreme" as const,
+							pixelCount: 400,
+							maxDbz: 51,
+							meanDbz: 43,
+							centroidX: 250,
+							centroidY: 250,
+							lat: -25.10,
+							lon: -50.25, // ~9 km a oeste de Ponta Grossa, ~35 km a leste de Ipiranga
+							trackedMovement: {
+								directionDeg: 90, // indo para Leste (em direção a PG, se afastando de Ipiranga!)
+								speedKmh: 45,
+								intervalMin: 10,
+								dxPx: 8,
+								dyPx: 0,
+								fromLat: -25.10,
+								fromLon: -50.35,
+								toLat: -25.10,
+								toLon: -50.25,
+								deltaDbz: 2,
+								tendencia: "estavel" as const,
+							},
+						},
+					],
+				},
+			],
+			movement: null,
+			currentMaxDbz: 51,
+			currentDominant: "extreme" as const,
+			nearestCell: null,
+			threats: [],
+		};
+
+		const projPg = projetarNowcastParaMunicipio(baseNowcast, {
+			lat: -25.0945,
+			lon: -50.1633,
+		});
+		const projIp = projetarNowcastParaMunicipio(baseNowcast, {
+			lat: -25.0244,
+			lon: -50.5847,
+		});
+		expect(projPg?.threats.length).toBe(1);
+		expect(projPg?.threats[0].threat?.approach).toBe("approaching");
+		expect(projPg?.threats[0].relevanceZone).toBe("alert");
+		expect(projIp?.threats[0].threat?.approach).toBe("receding");
+		expect(projIp?.threats[0].relevanceZone).toBe("monitor");
 	});
 });

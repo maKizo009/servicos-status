@@ -2225,6 +2225,17 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
   .sw-trilho,.sw-bola{transition:none}
 }
 
+.header-city-select{appearance:none;-webkit-appearance:none;background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:6px 28px 6px 12px;font-size:13px;font-weight:700;cursor:pointer;line-height:1.2;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;max-width:165px;text-overflow:ellipsis}
+.header-city-select:hover{background-color:rgba(255,255,255,.22)}
+.header-city-select option{background:#12241c;color:#fff}
+.push-municipios{padding:12px 0 6px;border-top:1px solid var(--border);margin-top:8px}
+.push-municipios-lbl{display:block;font-size:12.5px;font-weight:700;color:var(--text2);margin-bottom:8px}
+.push-municipios-checks{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.push-mun-opt{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:12.5px;font-weight:600;color:var(--text);cursor:pointer;user-select:none}
+.push-mun-opt input{accent-color:var(--g5);width:15px;height:15px;margin:0}
+.push-municipios-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.push-municipios-actions button{padding:7px 14px;border:none;border-radius:999px;background:var(--g5);color:#fff;font-size:12.5px;font-weight:700;cursor:pointer}
+.push-municipios-actions button:disabled{opacity:.6;cursor:wait}
 </style>
 </head>
 <body>
@@ -2238,9 +2249,13 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
         <path id="logoContorno" d="M19.3 24.2 L19.2 24.7 L20.1 25.1 L21.0 25.8 L22.6 26.7 L23.3 26.6 L27.9 30.1 L28.2 30.6 L29.2 31.1 L29.9 31.2 L30.5 32.0 L30.6 32.6 L31.3 33.9 L31.3 34.3 L32.6 34.2 L32.9 33.7 L33.0 32.9 L33.6 32.2 L33.3 31.9 L33.5 31.3 L34.0 31.1 L34.0 29.8 L34.4 29.5 L35.0 29.8 L35.8 30.6 L36.1 30.1 L35.6 29.8 L35.8 29.1 L36.2 28.6 L35.8 28.4 L35.2 27.6 L35.2 27.2 L36.1 26.8 L35.9 26.5 L36.1 26.0 L36.8 26.0 L36.4 25.2 L35.2 24.8 L35.8 23.7 L34.7 23.8 L34.2 24.5 L33.8 24.1 L34.6 23.2 L34.2 22.6 L33.6 22.5 L34.3 21.9 L33.8 21.3 L33.0 22.0 L32.5 22.2 L31.8 20.7 L31.2 21.2 L30.6 20.1 L30.8 19.9 L31.7 20.3 L32.6 20.2 L32.6 19.5 L32.4 19.2 L31.5 18.7 L30.5 18.5 L29.9 18.1 L29.9 18.8 L28.8 18.4 L28.3 17.7 L27.9 17.4 L27.6 15.9 L26.8 15.1 L25.8 14.9 L27.5 10.9 L29.6 5.7 L28.6 5.9 L28.6 6.4 L27.4 7.2 L27.0 7.8 L26.1 7.5 L25.1 8.3 L24.2 8.7 L23.6 9.8 L22.5 9.5 L22.3 10.1 L21.4 10.7 L19.5 11.2 L18.8 10.8 L18.2 9.5 L17.2 9.0 L17.1 8.7 L15.9 8.5 L15.4 9.0 L14.5 9.2 L14.1 8.9 L12.7 9.1 L11.4 8.7 L10.2 7.4 L8.9 8.3 L8.6 8.2 L8.2 8.9 L6.5 8.9 L5.2 8.4 L5.0 8.8 L4.4 8.9 L3.9 9.4 L3.2 9.2 L3.6 10.1 L4.4 11.2 L5.3 11.5 L5.9 12.3 L6.3 14.1 L7.0 14.0 L7.6 15.1 L8.7 16.5 L10.1 17.3 L9.9 17.9 L10.5 18.1 L10.8 18.5 L11.4 18.2 L12.0 18.7 L13.0 19.2 L13.7 19.3 L13.7 21.9 L13.9 22.1 L14.0 23.7 L14.2 24.1 L15.1 25.0 L16.0 25.4 L16.6 25.0 L16.9 24.4 L17.4 24.8 L18.9 23.9 L19.3 24.2 Z" fill="var(--brand)"/>
       </svg>
     </div>
-    <h1 class="header-title">Ipiranga <span>Monitor</span></h1>
+    <h1 class="header-title" id="headerBrandTitle">Ipiranga <span>Monitor</span></h1>
   </div>
   <div class="header-actions">
+    <select id="municipioSelect" class="header-city-select" aria-label="Selecionar município monitorado" title="Trocar município monitorado">
+      <option value="ipiranga">Ipiranga</option>
+      <option value="ponta-grossa">Ponta Grossa</option>
+    </select>
     <!-- Duas ações do MESMO tamanho (44 px, círculo) e do MESMO tom (superfície
          do card): tema e "mais". O relógio isolado saiu — o horário vive só no
          carimbo do card de status. -->
@@ -2659,6 +2674,14 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
         </div>
       </div>
     </div>
+    <form class="push-municipios" id="pushMunicipiosRow" hidden>
+      <span class="push-municipios-lbl">Cidades para receber alertas no celular</span>
+      <div class="push-municipios-checks" id="pushMunicipiosChecks" role="group" aria-label="Escolher cidades para receber avisos"></div>
+      <div class="push-municipios-actions">
+        <button id="pushMunicipiosSalvar" type="submit">Salvar cidades</button>
+        <span class="push-localidade-status" id="pushMunicipiosStatus" role="status"></span>
+      </div>
+    </form>
     <form class="push-localidade" id="pushLocalidadeRow" hidden>
       <label for="pushLocalidade">Localidade para avisos de pequenas quedas de energia</label>
       <div class="push-localidade-controles">
@@ -2777,6 +2800,84 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
 const API_SERVICES='/api/services';
 const API_STATS='/api/stats/daily';
 const REFRESH_MS=60000; // era 30s: o estado do backend muda a cada ~10 min (cron)
+
+// Estado agnóstico de município (carregado de /api/municipios; fallback local imediato)
+const DEFAULT_MUNICIPIOS = [
+  { slug: 'ipiranga', nome: 'Ipiranga', uf: 'PR', codigoIbge: '4110508', lat: -25.0244, lon: -50.5847, padrao: true, copelTotalUcs: 6017, hidroAtivo: true, localidadesUrl: '/localidades-ipiranga.json', geoUrl: '/api/geo/ipiranga' },
+  { slug: 'ponta-grossa', nome: 'Ponta Grossa', uf: 'PR', codigoIbge: '4119905', lat: -25.0945, lon: -50.1633, padrao: false, copelTotalUcs: 175000, hidroAtivo: true, localidadesUrl: '/localidades-ponta-grossa.json', geoUrl: '/api/geo/ponta-grossa' },
+];
+window.MUNICIPIOS_LIST = [...DEFAULT_MUNICIPIOS];
+const ACTIVE_CITY_STORAGE_KEY = 'mi-cidade-ativa-v1';
+function detectInitialCitySlug() {
+  try {
+    const qp = new URLSearchParams(location.search).get('cidade');
+    if (qp) return qp.trim().toLowerCase();
+    const saved = localStorage.getItem(ACTIVE_CITY_STORAGE_KEY);
+    if (saved) return saved.trim().toLowerCase();
+  } catch {}
+  return 'ipiranga';
+}
+window.ACTIVE_MUNICIPIO =
+  window.MUNICIPIOS_LIST.find((m) => m.slug === detectInitialCitySlug()) ||
+  window.MUNICIPIOS_LIST[0];
+
+function apiUrlForCity(base) {
+  const slug = window.ACTIVE_MUNICIPIO?.slug || 'ipiranga';
+  if (slug === 'ipiranga') return base;
+  return base + (base.includes('?') ? '&' : '?') + 'cidade=' + encodeURIComponent(slug);
+}
+
+function applyMunicipioBranding(mun) {
+  if (!mun) return;
+  const titleEl = document.getElementById('headerBrandTitle');
+  if (titleEl) titleEl.innerHTML = `${esc(mun.nome)} <span>Monitor</span>`;
+  document.title = `Monitor ${mun.nome} — Tempo, Chuva e Serviços`;
+  const sel = document.getElementById('municipioSelect');
+  if (sel && [...sel.options].some((o) => o.value === mun.slug)) sel.value = mun.slug;
+  const locSel = document.getElementById('wxRelatoLocalidade');
+  if (locSel && locSel.options[0]) locSel.options[0].textContent = `${mun.nome} (geral)`;
+}
+
+function populateMunicipioSelector(list) {
+  const sel = document.getElementById('municipioSelect');
+  if (!sel || !Array.isArray(list) || !list.length) return;
+  sel.innerHTML = list.map((m) => `<option value="${esc(m.slug)}">${esc(m.nome)}</option>`).join('');
+  if (window.ACTIVE_MUNICIPIO && [...sel.options].some((o) => o.value === window.ACTIVE_MUNICIPIO.slug)) {
+    sel.value = window.ACTIVE_MUNICIPIO.slug;
+  }
+}
+
+async function initMunicipiosCatalog() {
+  applyMunicipioBranding(window.ACTIVE_MUNICIPIO);
+  const sel = document.getElementById('municipioSelect');
+  if (sel) {
+    sel.addEventListener('change', () => {
+      if (typeof window.switchActiveMunicipio === 'function') {
+        window.switchActiveMunicipio(sel.value);
+      }
+    });
+  }
+  try {
+    const resp = await fetch('/api/municipios', { signal: AbortSignal.timeout(10000) });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (Array.isArray(data?.municipios) && data.municipios.length) {
+        window.MUNICIPIOS_LIST = data.municipios;
+        const desired = detectInitialCitySlug();
+        window.ACTIVE_MUNICIPIO =
+          window.MUNICIPIOS_LIST.find((m) => m.slug === desired) ||
+          window.MUNICIPIOS_LIST.find((m) => m.padrao) ||
+          window.MUNICIPIOS_LIST[0];
+        populateMunicipioSelector(window.MUNICIPIOS_LIST);
+        applyMunicipioBranding(window.ACTIVE_MUNICIPIO);
+        if (typeof window.renderPushMunicipiosCheckboxes === 'function') {
+          window.renderPushMunicipiosCheckboxes();
+        }
+      }
+    }
+  } catch {}
+}
+initMunicipiosCatalog();
 
 const OFFICIAL_URLS={
   Copel:'https://cdn.copel.com/aneel-informacoes/index.html',
@@ -3232,7 +3333,9 @@ function renderCards(services){
    regional do radar ↔ pinos individuais nas coordenadas reais em Ipiranga)
    e lista limpa no card #energia (sem códigos técnicos nos cards).
    ====================================================================== */
-const COPEL_IPIRANGA_CENTER = [-25.0123, -50.5950];
+let COPEL_IPIRANGA_CENTER = window.ACTIVE_MUNICIPIO
+  ? [window.ACTIVE_MUNICIPIO.lat, window.ACTIVE_MUNICIPIO.lon]
+  : [-25.0123, -50.5950];
 const COPEL_BAIRRO_COORDS = {
   AVENCAL: [-25.01985, -50.60987],
   CENTRO: [-25.04657, -50.50843],
@@ -3334,13 +3437,21 @@ function describeCopelPointLocation(bairroLabel, pt){
   return { title: baseLabel, regionHint: null };
 }
 
-function loadIpirangaLocalidades(){
-  if(localidadesFetchStarted) return;
-  localidadesFetchStarted = true;
-  fetch('/localidades-ipiranga.json').then((resp) => {
+function loadIpirangaLocalidades(forceReload){
+  const url = window.ACTIVE_MUNICIPIO?.localidadesUrl || '/localidades-ipiranga.json';
+  if(!forceReload && localidadesFetchStarted === url) return;
+  localidadesFetchStarted = url;
+  ipirangaLocalidades = [];
+  if(!url){
+    renderLocalidadesLayer();
+    if(typeof populateRelatoLocalidades === 'function') populateRelatoLocalidades();
+    return;
+  }
+  fetch(url).then((resp) => {
     if(!resp.ok) throw new Error(`Localidades HTTP ${resp.status}`);
     return resp.json();
   }).then((json) => {
+    if(localidadesFetchStarted !== url) return;
     if(json && Array.isArray(json.localidades)){
       ipirangaLocalidades = json.localidades.filter((l) => l && l.nome && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lon)));
       renderLocalidadesLayer();
@@ -4237,7 +4348,7 @@ async function fetchData(){
   lastFetch=Date.now();
   ri.classList.add('spinning');
   try{
-    let resp=await fetch(API_SERVICES);
+    let resp=await fetch(apiUrlForCity(API_SERVICES));
     if(!resp.ok)throw new Error(`HTTP ${resp.status}`);
     let data=await resp.json();
     // Havia aqui um fallback que buscava /api/status (operadoras) quando o
@@ -4381,7 +4492,10 @@ window.addEventListener('pageshow', (event) => {
   if (event.persisted) refreshMapProducts();
 });
 
-const ipiranga = [-25.0244, -50.5847];
+let ipiranga = window.ACTIVE_MUNICIPIO
+  ? [window.ACTIVE_MUNICIPIO.lat, window.ACTIVE_MUNICIPIO.lon]
+  : [-25.0244, -50.5847];
+let ibgeOutlineGroup = null;
 const noaaInfrared = 'https://satellitemaps.nesdis.noaa.gov/arcgis/rest/services/ABI13_Last_24hr/ImageServer';
 const realEarthApi = 'https://realearth.ssec.wisc.edu/api';
 const realEarthGoesIr = 'G19-ABI-FD-BAND13';
@@ -4586,33 +4700,68 @@ function initWeatherMap() {
     updateMapStatus();
   });
 
-  fetch('/ibge-ipiranga-region.json').then((resp) => {
-    if (!resp.ok) throw new Error(`IBGE HTTP ${resp.status}`);
-    return resp.json();
-  }).then((geoJson) => {
-    const outline = { pane: 'ibgePane', interactive: false, fill: false };
-    L.geoJSON(geoJson, {
-      ...outline,
-      style: { className: 'radar-neighbor-line', weight: 1, dashArray: '4 4', opacity: .65 },
-      filter: (feature) => !feature.properties?.isCenter
-    }).addTo(map);
-    L.geoJSON(geoJson, {
-      ...outline,
-      filter: (feature) => feature.properties?.isCenter,
-      style: { className: 'radar-city-halo', weight: 5 }
-    }).addTo(map);
-    L.geoJSON(geoJson, {
-      ...outline,
-      filter: (feature) => feature.properties?.isCenter,
-      style: { className: 'radar-city-line', weight: 3 }
-    }).addTo(map);
-  }).catch((err) => console.warn('Contorno do IBGE indisponível', err));
+  loadMunicipioGeoOutline();
 
   if (preferences.product === 'satellite') selectMapProduct('satellite');
   const weather = window.latestWeatherData;
   if (weather?.nowcast) renderCellArrows(weather.nowcast);
   attachCopelLayerToWeatherMap();
 }
+
+function loadMunicipioGeoOutline() {
+  if (!map || typeof L === 'undefined') return;
+  const mun = window.ACTIVE_MUNICIPIO;
+  const geoUrl = mun?.geoUrl || (mun?.slug ? `/api/geo/${encodeURIComponent(mun.slug)}` : '/ibge-ipiranga-region.json');
+  const fallbackUrl = mun?.slug === 'ipiranga' ? '/ibge-ipiranga-region.json' : null;
+  const fetchGeo = () =>
+    fetch(geoUrl).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`IBGE HTTP ${r.status}`))))
+      .catch((err) => (fallbackUrl ? fetch(fallbackUrl).then((r) => r.json()) : Promise.reject(err)));
+  fetchGeo().then((geoJson) => {
+    if (!map) return;
+    if (!ibgeOutlineGroup) ibgeOutlineGroup = L.layerGroup().addTo(map);
+    ibgeOutlineGroup.clearLayers();
+    const outline = { pane: 'ibgePane', interactive: false, fill: false };
+    L.geoJSON(geoJson, {
+      ...outline,
+      style: { className: 'radar-neighbor-line', weight: 1, dashArray: '4 4', opacity: .65 },
+      filter: (feature) => !feature.properties?.isCenter
+    }).addTo(ibgeOutlineGroup);
+    L.geoJSON(geoJson, {
+      ...outline,
+      filter: (feature) => feature.properties?.isCenter,
+      style: { className: 'radar-city-halo', weight: 5 }
+    }).addTo(ibgeOutlineGroup);
+    L.geoJSON(geoJson, {
+      ...outline,
+      filter: (feature) => feature.properties?.isCenter,
+      style: { className: 'radar-city-line', weight: 3 }
+    }).addTo(ibgeOutlineGroup);
+  }).catch((err) => console.warn('Contorno do IBGE indisponível', err));
+}
+
+window.switchActiveMunicipio = async function switchActiveMunicipio(slug) {
+  const mun = (window.MUNICIPIOS_LIST || []).find((m) => m.slug === slug);
+  if (!mun) return;
+  window.ACTIVE_MUNICIPIO = mun;
+  try { localStorage.setItem(ACTIVE_CITY_STORAGE_KEY, mun.slug); } catch {}
+  try {
+    const nextUrl = mun.padrao ? location.pathname : `${location.pathname}?cidade=${encodeURIComponent(mun.slug)}`;
+    history.replaceState(null, '', nextUrl);
+  } catch {}
+  applyMunicipioBranding(mun);
+  ipiranga = [mun.lat, mun.lon];
+  COPEL_IPIRANGA_CENTER = [mun.lat, mun.lon];
+  if (map && typeof L !== 'undefined') {
+    radarArea = L.latLng(ipiranga).toBounds(200000);
+    fitIpiranga();
+    loadMunicipioGeoOutline();
+  }
+  loadIpirangaLocalidades(true);
+  lastFetch = 0;
+  fetchData(true);
+  fetchWeatherData();
+  if (typeof window.refreshRelatosResumo === 'function') window.refreshRelatosResumo();
+};
 
 function selectMapProduct(product) {
   if (product === mapProduct) return;
@@ -4960,7 +5109,7 @@ async function fetchWeatherData() {
   try {
     // Rede de segurança: nunca ficar pendurado "eternamente" se o backend
     // precisar regenerar o ciclo (o Turso cache tornou isso raro).
-    const resp = await fetch('/api/weather?view=dashboard', { signal: AbortSignal.timeout(20000) });
+    const resp = await fetch(apiUrlForCity('/api/weather?view=dashboard'), { signal: AbortSignal.timeout(20000) });
     if (!resp.ok) return;
     const data = await resp.json();
     window.latestWeatherData = data;
@@ -5920,23 +6069,27 @@ function updateRelatoResumoUI(resumo) {
 
 function populateRelatoLocalidades() {
   const sel = document.getElementById('wxRelatoLocalidade');
-  if (!sel || !Array.isArray(ipirangaLocalidades) || !ipirangaLocalidades.length) return;
-  const saved = (() => { try { return localStorage.getItem('mi-relato-loc-v1') || ''; } catch { return ''; } })();
-  const prev = sel.value || saved;
+  if (!sel) return;
+  const munNome = window.ACTIVE_MUNICIPIO?.nome || 'Ipiranga';
+  const munSlug = window.ACTIVE_MUNICIPIO?.slug || 'ipiranga';
+  const locKey = `mi-relato-loc-v1:${munSlug}`;
+  const saved = (() => { try { return localStorage.getItem(locKey) || ''; } catch { return ''; } })();
   const seen = new Set(['', 'Centro', 'Zona Rural']);
   const opts = [
-    { nome: '', label: 'Ipiranga (geral)' },
+    { nome: '', label: `${munNome} (geral)` },
     { nome: 'Centro', label: 'Centro' },
   ];
-  const ordenadas = [...ipirangaLocalidades].sort((a, b) => (a.tier || 2) - (b.tier || 2) || a.nome.localeCompare(b.nome, 'pt-BR'));
-  for (const loc of ordenadas) {
-    if (!loc.nome || seen.has(loc.nome)) continue;
-    seen.add(loc.nome);
-    opts.push({ nome: loc.nome, label: loc.nome });
+  if (Array.isArray(ipirangaLocalidades) && ipirangaLocalidades.length) {
+    const ordenadas = [...ipirangaLocalidades].sort((a, b) => (a.tier || 2) - (b.tier || 2) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    for (const loc of ordenadas) {
+      if (!loc.nome || seen.has(loc.nome)) continue;
+      seen.add(loc.nome);
+      opts.push({ nome: loc.nome, label: loc.nome });
+    }
   }
   opts.push({ nome: 'Zona Rural', label: 'Zona Rural (outra)' });
   sel.innerHTML = opts.map((o) => `<option value="${esc(o.nome)}">${esc(o.label)}</option>`).join('');
-  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved;
 }
 
 (function wireRelatoTempo() {
@@ -5946,7 +6099,6 @@ function populateRelatoLocalidades() {
   const locSel = document.getElementById('wxRelatoLocalidade');
   const btns = [...bar.querySelectorAll('.wx-relato-btn')];
   const sessionKey = 'mi-relato-session-v1';
-  const locKey = 'mi-relato-loc-v1';
   let sessionId = '';
   try {
     sessionId = localStorage.getItem(sessionKey) || '';
@@ -5954,27 +6106,30 @@ function populateRelatoLocalidades() {
       sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
       localStorage.setItem(sessionKey, sessionId);
     }
-    const savedLoc = localStorage.getItem(locKey) || '';
-    if (locSel && savedLoc && [...locSel.options].some((o) => o.value === savedLoc)) {
-      locSel.value = savedLoc;
-    }
   } catch {}
 
   if (locSel) {
     locSel.addEventListener('change', () => {
-      try { localStorage.setItem(locKey, locSel.value || ''); } catch {}
+      const slug = window.ACTIVE_MUNICIPIO?.slug || 'ipiranga';
+      try { localStorage.setItem(`mi-relato-loc-v1:${slug}`, locSel.value || ''); } catch {}
     });
   }
 
-  fetch('/api/relatos-tempo').then((r) => r.ok ? r.json() : null).then((d) => {
-    if (d?.ultimas24h) updateRelatoResumoUI(d.ultimas24h);
-  }).catch(() => {});
+  window.refreshRelatosResumo = function refreshRelatosResumo() {
+    const el = document.getElementById('wxRelatoResumo');
+    fetch(apiUrlForCity('/api/relatos-tempo')).then((r) => r.ok ? r.json() : null).then((d) => {
+      if (d?.ultimas24h) updateRelatoResumoUI(d.ultimas24h);
+      else if (el) el.textContent = '';
+    }).catch(() => {});
+  };
+  window.refreshRelatosResumo();
 
   for (const btn of btns) {
     btn.addEventListener('click', async () => {
       const tipo = btn.dataset.relato;
       if (!tipo) return;
       const bairro = locSel ? (locSel.value || '') : '';
+      const mun = window.ACTIVE_MUNICIPIO || { slug: 'ipiranga', lat: -25.0244, lon: -50.5847 };
       // Usa coordenadas apenas do catálogo público de localidades (nunca pede GPS).
       let lat = null, lon = null;
       if (bairro && Array.isArray(ipirangaLocalidades)) {
@@ -5985,7 +6140,7 @@ function populateRelatoLocalidades() {
         }
       }
       if (lat == null && bairro === 'Centro') {
-        lat = -25.0244; lon = -50.5847;
+        lat = mun.lat; lon = mun.lon;
       }
       btns.forEach((b) => { b.disabled = true; b.setAttribute('aria-pressed', String(b === btn)); });
       if (statusEl) statusEl.textContent = 'Registrando e cruzando com o radar…';
@@ -5993,7 +6148,7 @@ function populateRelatoLocalidades() {
         const resp = await fetch('/api/relatos-tempo', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tipo, bairro, lat, lon, sessionId }),
+          body: JSON.stringify({ tipo, bairro, municipio: mun.slug, lat, lon, sessionId }),
         });
         const data = await resp.json().catch(() => ({}));
         if (resp.ok) {
@@ -6569,13 +6724,39 @@ function copyPrompt(provider, text) {
   const iconEl = document.getElementById('pushBtnIcon');
   const textEl = document.getElementById('pushBtnText');
   const avisoRow = document.getElementById('avisoRow');
+  const municipiosRow = document.getElementById('pushMunicipiosRow');
+  const municipiosChecks = document.getElementById('pushMunicipiosChecks');
+  const municipiosSalvar = document.getElementById('pushMunicipiosSalvar');
+  const municipiosStatus = document.getElementById('pushMunicipiosStatus');
   const localidadeRow = document.getElementById('pushLocalidadeRow');
   const localidadeSelect = document.getElementById('pushLocalidade');
   const localidadeSalvar = document.getElementById('pushLocalidadeSalvar');
   const localidadeStatus = document.getElementById('pushLocalidadeStatus');
   const chaveLocalidade = 'mi-localidade-copel';
+  const chaveMunicipiosPush = 'mi-push-municipios-v1';
   let swReg = null;
   let vapidKey = null;
+  let pushMunicipiosSelecionados = (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(chaveMunicipiosPush) || 'null');
+      if (Array.isArray(raw) && raw.length) return raw;
+    } catch {}
+    return [window.ACTIVE_MUNICIPIO?.slug || 'ipiranga'];
+  })();
+
+  window.renderPushMunicipiosCheckboxes = function renderPushMunicipiosCheckboxes() {
+    if (!municipiosChecks) return;
+    const list = Array.isArray(window.MUNICIPIOS_LIST) && window.MUNICIPIOS_LIST.length
+      ? window.MUNICIPIOS_LIST
+      : [{ slug: 'ipiranga', nome: 'Ipiranga' }];
+    const selSet = new Set(pushMunicipiosSelecionados);
+    municipiosChecks.innerHTML = list.map((m) => `
+      <label class="push-mun-opt">
+        <input type="checkbox" name="pushMunicipio" value="${esc(m.slug)}" ${selSet.has(m.slug) ? 'checked' : ''} />
+        <span>${esc(m.nome)}</span>
+      </label>`).join('');
+  };
+  window.renderPushMunicipiosCheckboxes();
 
   function urlBase64ToUint8Array(base64String) {
     const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -6625,6 +6806,7 @@ function copyPrompt(provider, text) {
     else if (state === 'off') { iconEl.innerHTML = BELL_SVG.off; }
     btn.setAttribute('aria-checked', state === 'on' ? 'true' : 'false');
     if (avisoRow) avisoRow.dataset.estado = state;
+    if (municipiosRow) municipiosRow.hidden = state !== 'on';
     if (localidadeRow) localidadeRow.hidden = state !== 'on';
     btn.setAttribute('aria-label', state === 'denied'
       ? 'Avisos no celular: bloqueados neste aparelho'
@@ -6633,6 +6815,24 @@ function copyPrompt(provider, text) {
       : state === 'denied' ? 'Avisos bloqueados neste aparelho. Libere nas permissões do site e recarregue'
       : 'Toque para receber um aviso quando a chuva ou o rio mudarem de estado';
     if (textEl) textEl.textContent = texto;
+    if (state === 'on') {
+      window.renderPushMunicipiosCheckboxes();
+      sincronizarMunicipiosPush();
+    }
+  }
+
+  async function sincronizarMunicipiosPush() {
+    try {
+      const sub = await swReg?.pushManager.getSubscription();
+      if (!sub) return;
+      const resp = await enviarPreferenciaPush('municipios', { ...dadosInscricao(sub), action: 'get' });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && Array.isArray(data?.municipios) && data.municipios.length) {
+        pushMunicipiosSelecionados = data.municipios;
+        try { localStorage.setItem(chaveMunicipiosPush, JSON.stringify(pushMunicipiosSelecionados)); } catch {}
+        window.renderPushMunicipiosCheckboxes();
+      }
+    } catch {}
   }
 
   async function refreshState() {
@@ -6683,6 +6883,46 @@ function copyPrompt(provider, text) {
     return { endpoint: sub.endpoint, keys: { p256dh: chave('p256dh'), auth: chave('auth') } };
   }
 
+  if (municipiosRow) {
+    municipiosRow.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (municipiosSalvar.disabled) return;
+      const marcados = [...municipiosRow.querySelectorAll('input[name="pushMunicipio"]:checked')].map((el) => el.value);
+      if (!marcados.length) {
+        if (municipiosStatus) municipiosStatus.textContent = 'Selecione ao menos uma cidade.';
+        return;
+      }
+      municipiosSalvar.disabled = true;
+      if (municipiosStatus) municipiosStatus.textContent = 'Salvando cidades…';
+      try {
+        const sub = await swReg?.pushManager.getSubscription();
+        if (!sub) {
+          if (municipiosStatus) municipiosStatus.textContent = 'Ative os avisos neste aparelho primeiro.';
+          return;
+        }
+        const inscricao = dadosInscricao(sub);
+        let response = await enviarPreferenciaPush('municipios', { ...inscricao, municipios: marcados });
+        let result = await response.json().catch(() => ({}));
+        if (result.code === 'SUBSCRIPTION_NOT_FOUND') {
+          await enviarPreferenciaPush('subscribe', { ...inscricao, municipios: marcados });
+          response = await enviarPreferenciaPush('municipios', { ...inscricao, municipios: marcados });
+          result = await response.json().catch(() => ({}));
+        }
+        if (!response.ok || result.status !== 'ok') throw new Error('Falha ao salvar');
+        pushMunicipiosSelecionados = result.municipios || marcados;
+        try { localStorage.setItem(chaveMunicipiosPush, JSON.stringify(pushMunicipiosSelecionados)); } catch {}
+        const nomes = pushMunicipiosSelecionados
+          .map((s) => (window.MUNICIPIOS_LIST || []).find((m) => m.slug === s)?.nome || s)
+          .join(', ');
+        if (municipiosStatus) municipiosStatus.textContent = `Avisos ativos para: ${nomes}.`;
+      } catch {
+        if (municipiosStatus) municipiosStatus.textContent = 'Não foi possível salvar agora.';
+      } finally {
+        municipiosSalvar.disabled = false;
+      }
+    });
+  }
+
   localidadeRow.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (localidadeSalvar.disabled) return;
@@ -6726,8 +6966,14 @@ function copyPrompt(provider, text) {
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(vapidKey),
       });
-      const res = await enviarPreferenciaPush('subscribe', dadosInscricao(sub));
-      if (res.ok) { setState('on'); return true; }
+      const iniciais = [window.ACTIVE_MUNICIPIO?.slug || 'ipiranga'];
+      const res = await enviarPreferenciaPush('subscribe', { ...dadosInscricao(sub), municipios: iniciais });
+      if (res.ok) {
+        pushMunicipiosSelecionados = iniciais;
+        try { localStorage.setItem(chaveMunicipiosPush, JSON.stringify(iniciais)); } catch {}
+        setState('on');
+        return true;
+      }
       console.warn('push: subscribe falhou', res.status);
     } catch (e) { console.warn('push: subscribe', e); }
     return false;

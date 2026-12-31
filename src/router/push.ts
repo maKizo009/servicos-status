@@ -40,6 +40,7 @@ export async function handlePushRoutes(ctx: RotaCtx): Promise<Response | null> {
 			const body = (await getReqJson(req)) as {
 				endpoint?: string;
 				keys?: { p256dh?: string; auth?: string };
+				municipios?: unknown;
 			};
 			if (!body?.endpoint || !body?.keys?.p256dh || !body?.keys?.auth) {
 				return new Response(
@@ -70,10 +71,16 @@ export async function handlePushRoutes(ctx: RotaCtx): Promise<Response | null> {
 					{ status: 503, headers: { "Content-Type": "application/json" } },
 				);
 			}
-			await savePushSubscription({
-				endpoint: body.endpoint,
-				keys: { p256dh: body.keys.p256dh, auth: body.keys.auth },
-			});
+			const municipios = Array.isArray(body.municipios)
+				? body.municipios.filter((m): m is string => typeof m === "string").slice(0, 20)
+				: undefined;
+			await savePushSubscription(
+				{
+					endpoint: body.endpoint,
+					keys: { p256dh: body.keys.p256dh, auth: body.keys.auth },
+				},
+				municipios,
+			);
 			return Response.json({ status: "ok", timestamp: Date.now() });
 		} catch (err: unknown) {
 			const errMsg = err instanceof Error ? err.message : String(err);
@@ -82,6 +89,37 @@ export async function handlePushRoutes(ctx: RotaCtx): Promise<Response | null> {
 				status: 400,
 				headers: { "Content-Type": "application/json" },
 			});
+		}
+	}
+	if (path === "/api/push/municipios" && method === "POST") {
+		try {
+			const body = (await getReqJson(req)) as {
+				endpoint?: string;
+				keys?: { p256dh?: string; auth?: string };
+				action?: string;
+				municipios?: unknown;
+			};
+			if (!body?.endpoint || !body?.keys?.p256dh || !body?.keys?.auth) {
+				return Response.json({ error: "Inscrição incompleta" }, { status: 400 });
+			}
+			const sub = {
+				endpoint: body.endpoint,
+				keys: { p256dh: body.keys.p256dh, auth: body.keys.auth },
+			};
+			const { obterMunicipiosPush, salvarMunicipiosPush } = await import("../push.js");
+			if (body.action === "get" || !Array.isArray(body.municipios)) {
+				const res = await obterMunicipiosPush(sub);
+				return res.ok
+					? Response.json({ status: "ok", municipios: res.municipios })
+					: Response.json({ error: "Inscrição não encontrada", code: "SUBSCRIPTION_NOT_FOUND" }, { status: 400 });
+			}
+			const slugs = body.municipios.filter((m): m is string => typeof m === "string").slice(0, 20);
+			const res = await salvarMunicipiosPush(sub, slugs);
+			return res.ok
+				? Response.json({ status: "ok", municipios: res.municipios })
+				: Response.json({ error: "Inscrição não encontrada", code: "SUBSCRIPTION_NOT_FOUND" }, { status: 400 });
+		} catch {
+			return Response.json({ error: "Requisição inválida" }, { status: 400 });
 		}
 	}
 	if (path === "/api/push/localidade" && method === "POST") {

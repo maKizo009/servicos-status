@@ -1,8 +1,17 @@
 import type { AppConfig } from "./config.js";
 import { getRecentEvents } from "./db.js";
 import { logger } from "./logger.js";
-import { checkCopel } from "./probes/copel.js";
-import { checkSanepar } from "./probes/sanepar.js";
+import {
+	checkCopel,
+	extractCopelForMunicipio,
+	fetchCopelParanaRaw,
+} from "./probes/copel.js";
+import {
+	checkSanepar,
+	extractSaneparForMunicipio,
+	fetchSaneparParanaRaw,
+} from "./probes/sanepar.js";
+import type { MunicipioConfig } from "./municipios.js";
 import type { EventTracker } from "./state.js";
 import type {
 	CopelOperationSummary,
@@ -23,6 +32,51 @@ export interface AllCheckData {
 	/** Métricas operacionais RN 1.137 (equipes e estágio de contingência). */
 	copelOperacao?: CopelOperationSummary;
 	timestamp: number;
+}
+
+/**
+ * Executa Copel + Sanepar UMA ÚNICA VEZ para o Paraná inteiro e projeta
+ * os dados de serviço para cada município ativo cadastrado no banco.
+ */
+export async function runChecksMultiMunicipio(
+	config: AppConfig,
+	tracker: EventTracker,
+	municipios: MunicipioConfig[],
+): Promise<Map<string, AllCheckData>> {
+	const timestamp = Date.now();
+	await tracker.migrateCopelSnapshot();
+
+	const [copelRaw, saneparRaw] = await Promise.all([
+		fetchCopelParanaRaw(config.copelApiUrl, config.copelTimeoutMs),
+		fetchSaneparParanaRaw(
+			config.saneparViewsAjaxUrl,
+			config.saneparPageUrl,
+			config.saneparViewName,
+			config.saneparDisplays,
+			30_000,
+		),
+	]);
+
+	const out = new Map<string, AllCheckData>();
+	for (const mun of municipios) {
+		const [copelRes, saneparRes] = await Promise.all([
+			extractCopelForMunicipio(copelRaw, mun.copelNome, tracker),
+			Promise.resolve(
+				extractSaneparForMunicipio(saneparRaw, mun.saneparNome, tracker),
+			),
+		]);
+		out.set(mun.slug, {
+			copelOutages: copelRes.allOutages,
+			newCopelOutages: copelRes.newOutages,
+			saneparInterruptions: saneparRes.allInterruptions,
+			newSaneparInterruptions: saneparRes.newInterruptions,
+			copelConsultaOk: copelRes.consultaOk,
+			saneparConsultaOk: saneparRes.consultaOk,
+			...(copelRes.operacao ? { copelOperacao: copelRes.operacao } : {}),
+			timestamp,
+		});
+	}
+	return out;
 }
 
 export async function runAllChecks(

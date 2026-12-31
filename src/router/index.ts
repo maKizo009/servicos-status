@@ -509,35 +509,112 @@ export async function handleRequest(
 				},
 			});
 		}
+		const resolverCidade = async () => {
+			const { obterMunicipio } = await import("../municipios.js");
+			return (
+				(await obterMunicipio(url.searchParams.get("cidade"), { fallbackPadrao: true })) ??
+				null
+			);
+		};
+		const carregarEstadoCidade = async (
+			maxAgeMs = 3 * 60 * 60_000,
+		): Promise<{ slug: string; state: WeatherState | null }> => {
+			const mun = await resolverCidade();
+			const slug = mun?.slug ?? "ipiranga";
+			if (slug === "ipiranga") {
+				return { slug, state: await loadWeatherState(maxAgeMs) };
+			}
+			const { getCachedWeatherStateForMunicipio, setCachedWeatherStateForMunicipio } =
+				await import("../weather-collector.js");
+			const mem = getCachedWeatherStateForMunicipio(slug);
+			if (mem && Date.now() - mem.updatedAt < 15 * 60_000) {
+				return { slug, state: mem };
+			}
+			const { getWeatherStateCacheMunicipio, saveWeatherStateCacheMunicipio } =
+				await import("../db.js");
+			const persisted = await getWeatherStateCacheMunicipio(slug).catch(() => null);
+			if (persisted && Date.now() - persisted.updatedAt < maxAgeMs) {
+				try {
+					const parsed = JSON.parse(persisted.payload) as WeatherState;
+					setCachedWeatherStateForMunicipio(slug, parsed);
+					return { slug, state: parsed };
+				} catch {}
+			}
+			// Fallback sob demanda: se o município acabou de ser cadastrado e o cron
+			// ainda não rodou, projeta na hora a partir do radar regional já em cache!
+			const baseState = await loadWeatherState(maxAgeMs);
+			if (baseState && mun) {
+				try {
+					const { construirWeatherStateMunicipio } = await import("../sync-municipios.js");
+					const projected = await construirWeatherStateMunicipio(mun, baseState, null);
+					setCachedWeatherStateForMunicipio(slug, projected);
+					saveWeatherStateCacheMunicipio(slug, JSON.stringify(projected)).catch(() => {});
+					return { slug, state: projected };
+				} catch (err) {
+					logger.warn("Projeção sob demanda do município falhou", {
+						slug,
+						error: err instanceof Error ? err.message : String(err),
+					});
+				}
+			}
+			return { slug, state: null };
+		};
+
 		if (path === "/health" || path === "/health/") return handleHealth();
 		if (path === "/api/services" || path === "/api/report") {
+			const mun = await resolverCidade();
+			const slug = mun?.slug ?? "ipiranga";
 			try {
-				const db = await getDbClient();
-				const snapshot = await db.execute("SELECT payload FROM services_snapshot WHERE id = 1");
-				if (snapshot.rows.length) return Response.json(JSON.parse(String(snapshot.rows[0].payload)), { headers: edgeCacheHeaders(15, 60, 540) });
-			} catch (error) { logger.warn("Snapshot de serviços indisponível", { error: String(error) }); }
+				const { getServicesSnapshotMunicipio, saveServicesSnapshotMunicipio } =
+					await import("../db.js");
+				const snapshot = await getServicesSnapshotMunicipio(slug);
+				if (snapshot) {
+					return Response.json(JSON.parse(snapshot.payload), {
+						headers: edgeCacheHeaders(15, 60, 540),
+					});
+				}
+				if (slug !== "ipiranga" && mun) {
+					// Fallback sob demanda para cidade recém-cadastrada antes do 1º cron
+					const { runChecksMultiMunicipio, buildUnifiedReport } =
+						await import("../checker.js");
+					const { EventTracker } = await import("../state.js");
+					const tracker = new EventTracker();
+					const checks = await runChecksMultiMunicipio(loadConfig(), tracker, [mun]);
+					const munData = checks.get(slug);
+					if (munData) {
+						const report = await buildUnifiedReport(munData, mun.copelTotalUcs);
+						const payload = JSON.stringify(report);
+						saveServicesSnapshotMunicipio(slug, payload).catch(() => {});
+						return Response.json(report, { headers: edgeCacheHeaders(15, 60, 540) });
+					}
+				}
+			} catch (error) {
+				logger.warn("Snapshot de serviços indisponível", { slug, error: String(error) });
+			}
 			return handleServices();
 		}
 		if (path === "/api/weather" || path === "/api/weather/radar") {
-			// Instância quente serve state velho (cache em memória é por instância);
-			// o estado compartilhado no Turso (cron de 10 min) cobre instâncias
-			// frias SEM regenerar o ciclo VLM inline (achado 2026-08-15 — antes,
-			// instância fria rodava o sync completo e o visitante esperava 60s+).
-			// Uma única leitura cobre estado fresco e fallback stale de até 3 h.
-			let state = await loadWeatherState(3 * 60 * 60_000);
-			if (state && Date.now() - state.updatedAt > 15 * 60_000) logger.warn("Servindo estado PERSISTIDO mais velho que o TTL", { idadeMin: Math.round((Date.now() - state.updatedAt) / 60_000) });
+			const { slug, state } = await carregarEstadoCidade(3 * 60 * 60_000);
+			if (state && Date.now() - state.updatedAt > 15 * 60_000) {
+				logger.warn("Servindo estado PERSISTIDO mais velho que o TTL", {
+					slug,
+					idadeMin: Math.round((Date.now() - state.updatedAt) / 60_000),
+				});
+			}
 			if (!state) return Response.json({ error: "Dados indisponíveis; aguarde a atualização" }, { status: 503 });
+			const enxuto = enxugarPayloadParaCliente(
+				state,
+				url.searchParams.get("view") === "dashboard",
+			);
 			return Response.json(
-				enxugarPayloadParaCliente(state, url.searchParams.get("view") === "dashboard") ?? {
-					error: "Sem dados climatológicos no momento",
-				},
+				enxuto ? { ...enxuto, municipioSlug: slug } : { error: "Sem dados climatológicos no momento" },
 				{
 					headers: edgeCacheHeaders(30, 60, 600),
 				},
 			);
 		}
 		if (path === "/api/weather/nowcast") {
-			const state = await loadWeatherState(24 * 60 * 60_000);
+			const { state } = await carregarEstadoCidade(24 * 60 * 60_000);
 			const nowcast = state?.nowcast;
 			if (!nowcast) return Response.json({ error: "Dados indisponíveis; aguarde a atualização" }, { status: 503 });
 			return Response.json(nowcast, {
@@ -554,15 +631,13 @@ export async function handleRequest(
 			});
 		}
 		if (path === "/api/weather/bulletin") {
-			const state = getCachedWeatherState();
-			// Instância fria não tem state em memória: fallback para o último
-			// boletim persistido no Turso (Camada B) — nunca retorna vazio
-			// sem necessidade.
+			const { slug, state } = await carregarEstadoCidade(3 * 60 * 60_000);
 			const cached = state?.nowcastBulletin ?? state?.bulletin ?? null;
 			if (cached) {
 				const text = "text" in cached ? cached.text : (cached.bulletin ?? null);
 				return Response.json(
 					{
+						municipio: slug,
 						bulletin: text,
 						source: cached.source ?? null,
 						timestamp: Date.now(),
@@ -573,6 +648,7 @@ export async function handleRequest(
 			const persisted = await getLatestNowcastBulletin();
 			return Response.json(
 				{
+					municipio: slug,
 					bulletin: persisted?.text ?? null,
 					source: persisted?.source ?? null,
 					generatedAt: persisted?.generatedAt ?? null,
@@ -583,8 +659,7 @@ export async function handleRequest(
 		}
 
 		if (path === "/api/hidro") {
-			let state = getCachedWeatherState();
-			if (!state) state = await loadWeatherState();
+			const { state } = await carregarEstadoCidade(3 * 60 * 60_000);
 			const hidro = state?.hidro ?? null;
 			if (!hidro) {
 				return Response.json(
@@ -601,8 +676,7 @@ export async function handleRequest(
 		}
 
 		if (path === "/api/alertas") {
-			let state = getCachedWeatherState();
-			if (!state) state = await loadWeatherState();
+			const { state } = await carregarEstadoCidade(3 * 60 * 60_000);
 			const payload = {
 				unificado: state?.alertaUnificado ?? null,
 				oficiais: state?.alertasOficiais ?? null,

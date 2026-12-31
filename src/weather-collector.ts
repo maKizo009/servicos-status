@@ -158,9 +158,21 @@ export async function fetchRainViewerRadar(): Promise<WeatherRadarData> {
 	}
 }
 
-async function fetchGfsConvectiveSupplement(): Promise<OpenMeteoGfsConvective | null> {
+function buildOpenMeteoUrls(lat: number, lon: number) {
+	const base = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,weather_code&hourly=temperature_2m,relativehumidity_2m,precipitation_probability,precipitation,cloudcover&models=ecmwf_ifs025&timezone=America%2FSao_Paulo`;
+	const api = base.replace(
+		"cloudcover&models=",
+		"cloudcover,cape,convective_inhibition&models=",
+	);
+	const gfs = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,dew_point_2m,wind_gusts_10m,wind_speed_10m,wind_direction_10m,surface_pressure&hourly=cape,convective_inhibition,lifted_index,relative_humidity_700hPa,relative_humidity_500hPa,wind_speed_500hPa,wind_direction_500hPa,wind_speed_925hPa,wind_direction_925hPa,wind_gusts_10m,dew_point_2m&models=gfs_seamless&forecast_days=1&timezone=America%2FSao_Paulo`;
+	return { base, api, gfs };
+}
+
+async function fetchGfsConvectiveSupplement(
+	gfsUrl = OPEN_METEO_GFS_CONVECTIVE_URL,
+): Promise<OpenMeteoGfsConvective | null> {
 	try {
-		const res = await fetch(OPEN_METEO_GFS_CONVECTIVE_URL, {
+		const res = await fetch(gfsUrl, {
 			signal: AbortSignal.timeout(5_000),
 		});
 		if (!res.ok) return null;
@@ -170,7 +182,10 @@ async function fetchGfsConvectiveSupplement(): Promise<OpenMeteoGfsConvective | 
 	}
 }
 
-export async function fetchCurrentWeather(): Promise<{
+export async function fetchCurrentWeather(
+	lat = -25.0244,
+	lon = -50.5847,
+): Promise<{
 	tempC: number;
 	condition: string;
 	rainProbabilityPct: number;
@@ -183,15 +198,16 @@ export async function fetchCurrentWeather(): Promise<{
 	erro: string | null;
 }> {
 	try {
+		const urls = buildOpenMeteoUrls(lat, lon);
 		const controller = new AbortController();
 		const timeoutId = setTimeout(() => controller.abort(), 6_000);
 
-		const gfsPromise = fetchGfsConvectiveSupplement();
-		let res = await fetch(OPEN_METEO_API_URL, { signal: controller.signal });
+		const gfsPromise = fetchGfsConvectiveSupplement(urls.gfs);
+		let res = await fetch(urls.api, { signal: controller.signal });
 		clearTimeout(timeoutId);
 		// Preserve o clima existente caso as novas variáveis não sejam aceitas.
 		if (!res.ok)
-			res = await fetch(OPEN_METEO_BASE_URL, {
+			res = await fetch(urls.base, {
 				signal: AbortSignal.timeout(6000),
 			});
 
@@ -397,10 +413,27 @@ export async function fetchCurrentWeather(): Promise<{
 	}
 }
 
+const cachedWeatherBySlug = new Map<string, WeatherState>();
+
 export function setCachedWeatherState(state: WeatherState): void {
 	cachedWeatherState = state;
+	cachedWeatherBySlug.set("ipiranga", state);
 }
 
 export function getCachedWeatherState(): WeatherState | null {
 	return cachedWeatherState;
+}
+
+export function setCachedWeatherStateForMunicipio(
+	slug: string,
+	state: WeatherState,
+): void {
+	cachedWeatherBySlug.set(slug, state);
+	if (slug === "ipiranga") cachedWeatherState = state;
+}
+
+export function getCachedWeatherStateForMunicipio(
+	slug: string,
+): WeatherState | null {
+	return cachedWeatherBySlug.get(slug) ?? (slug === "ipiranga" ? cachedWeatherState : null);
 }

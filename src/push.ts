@@ -109,9 +109,10 @@ export function pushConfigured(): boolean {
 	return Boolean(c.vapidPublicKey && c.vapidPrivateKey && c.vapidSubject);
 }
 
-/** Registra (ou atualiza) uma inscrição. */
+/** Registra (ou atualiza) uma inscrição, vinculando aos municípios escolhidos. */
 export async function savePushSubscription(
 	sub: PushSubscription,
+	municipios?: string[],
 ): Promise<void> {
 	const db = await getDbClient();
 	const now = Date.now();
@@ -124,6 +125,15 @@ export async function savePushSubscription(
         last_seen_at = excluded.last_seen_at`,
 		args: [sub.endpoint, sub.keys.p256dh, sub.keys.auth, now, now],
 	});
+	const { definirMunicipiosPush, listarMunicipiosPush } = await import("./db.js");
+	if (Array.isArray(municipios) && municipios.length > 0) {
+		await definirMunicipiosPush(sub.endpoint, municipios);
+	} else {
+		const existentes = await listarMunicipiosPush(sub.endpoint).catch(() => []);
+		if (existentes.length === 0) {
+			await definirMunicipiosPush(sub.endpoint, ["ipiranga"]);
+		}
+	}
 }
 
 /** Remove uma inscrição (unsubscribe ou endpoint inválido/expirou). */
@@ -131,6 +141,11 @@ export async function removePushSubscription(endpoint: string): Promise<void> {
 	const db = await getDbClient();
 	await db.execute("CREATE TABLE IF NOT EXISTS push_localidades (endpoint TEXT PRIMARY KEY, localidade TEXT NOT NULL)");
 	await db.execute({ sql: "DELETE FROM push_localidades WHERE endpoint = ?", args: [endpoint] });
+	try {
+		await db.execute({ sql: "DELETE FROM push_subscription_municipios WHERE endpoint = ?", args: [endpoint] });
+	} catch {
+		// tabela pode não existir em bancos legados
+	}
 	await db.execute({
 		sql: "DELETE FROM push_subscriptions WHERE endpoint = ?",
 		args: [endpoint],
@@ -141,12 +156,24 @@ export function normalizarLocalidade(value: string): string {
 	return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toUpperCase();
 }
 
+async function verificarPosseInscricao(sub: PushSubscription): Promise<boolean> {
+	const db = await getDbClient();
+	const registro = await db.execute({
+		sql: "SELECT p256dh, auth FROM push_subscriptions WHERE endpoint = ?",
+		args: [sub.endpoint],
+	});
+	const row = registro.rows[0];
+	return Boolean(
+		row &&
+			normalizarChave(row.p256dh) === normalizarChave(sub.keys.p256dh) &&
+			normalizarChave(row.auth) === normalizarChave(sub.keys.auth),
+	);
+}
+
 /** A alteração da preferência exige as mesmas chaves usadas na inscrição. */
 export async function salvarLocalidadePush(sub: PushSubscription, localidade: string): Promise<boolean> {
+	if (!(await verificarPosseInscricao(sub))) return false;
 	const db = await getDbClient();
-	const registro = await db.execute({ sql: "SELECT p256dh, auth FROM push_subscriptions WHERE endpoint = ?", args: [sub.endpoint] });
-	const row = registro.rows[0];
-	if (!row || normalizarChave(row.p256dh) !== normalizarChave(sub.keys.p256dh) || normalizarChave(row.auth) !== normalizarChave(sub.keys.auth)) return false;
 	await db.execute("CREATE TABLE IF NOT EXISTS push_localidades (endpoint TEXT PRIMARY KEY, localidade TEXT NOT NULL)");
 	const valor = normalizarLocalidade(localidade);
 	if (!valor) {
@@ -155,6 +182,40 @@ export async function salvarLocalidadePush(sub: PushSubscription, localidade: st
 		await db.execute({ sql: "INSERT INTO push_localidades (endpoint, localidade) VALUES (?, ?) ON CONFLICT(endpoint) DO UPDATE SET localidade=excluded.localidade", args: [sub.endpoint, valor] });
 	}
 	return true;
+}
+
+/** Atualiza a lista de municípios acompanhados (1 ou mais cidades) exigindo posse das chaves. */
+export async function salvarMunicipiosPush(
+	sub: PushSubscription,
+	municipiosRaw: string[],
+): Promise<{ ok: boolean; municipios: string[] }> {
+	if (!(await verificarPosseInscricao(sub))) {
+		return { ok: false, municipios: [] };
+	}
+	const { listarMunicipios, normalizarSlugMunicipio } = await import("./municipios.js");
+	const ativos = await listarMunicipios({ apenasAtivos: true });
+	const permitidos = new Set(ativos.map((m) => m.slug));
+	const validos = municipiosRaw
+		.map((s) => normalizarSlugMunicipio(s))
+		.filter((s) => permitidos.has(s));
+	const { definirMunicipiosPush } = await import("./db.js");
+	const salvos = await definirMunicipiosPush(
+		sub.endpoint,
+		validos.length > 0 ? validos : ["ipiranga"],
+	);
+	return { ok: true, municipios: salvos };
+}
+
+/** Consulta os municípios acompanhados por uma inscrição verificada. */
+export async function obterMunicipiosPush(
+	sub: PushSubscription,
+): Promise<{ ok: boolean; municipios: string[] }> {
+	if (!(await verificarPosseInscricao(sub))) {
+		return { ok: false, municipios: [] };
+	}
+	const { listarMunicipiosPush } = await import("./db.js");
+	const lista = await listarMunicipiosPush(sub.endpoint);
+	return { ok: true, municipios: lista.length > 0 ? lista : ["ipiranga"] };
 }
 
 /**
@@ -193,9 +254,43 @@ export async function countPushSubscriptions(): Promise<number> {
 	return Number(res.rows[0]?.n ?? 0);
 }
 
-export async function listPushSubscriptions(localidade?: string): Promise<PushSubscription[]> {
+export async function listPushSubscriptions(
+	localidade?: string,
+	municipioSlug?: string,
+): Promise<PushSubscription[]> {
 	const db = await getDbClient();
-	if (localidade !== undefined) await db.execute("CREATE TABLE IF NOT EXISTS push_localidades (endpoint TEXT PRIMARY KEY, localidade TEXT NOT NULL)");
+	if (localidade !== undefined) {
+		await db.execute("CREATE TABLE IF NOT EXISTS push_localidades (endpoint TEXT PRIMARY KEY, localidade TEXT NOT NULL)");
+	}
+	if (municipioSlug) {
+		await db.execute(`CREATE TABLE IF NOT EXISTS push_subscription_municipios (
+			endpoint TEXT NOT NULL,
+			municipio_slug TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (endpoint, municipio_slug)
+		)`);
+		const res =
+			localidade === undefined
+				? await db.execute({
+						sql: `SELECT s.endpoint, s.p256dh, s.auth
+							FROM push_subscriptions s
+							INNER JOIN push_subscription_municipios m ON m.endpoint = s.endpoint
+							WHERE m.municipio_slug = ?`,
+						args: [municipioSlug],
+					})
+				: await db.execute({
+						sql: `SELECT s.endpoint, s.p256dh, s.auth
+							FROM push_subscriptions s
+							INNER JOIN push_subscription_municipios m ON m.endpoint = s.endpoint
+							INNER JOIN push_localidades l ON l.endpoint = s.endpoint
+							WHERE m.municipio_slug = ? AND l.localidade = ?`,
+						args: [municipioSlug, normalizarLocalidade(localidade)],
+					});
+		return res.rows.map((r) => ({
+			endpoint: String(r.endpoint),
+			keys: { p256dh: String(r.p256dh), auth: String(r.auth) },
+		}));
+	}
 	const res = localidade === undefined
 		? await db.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions")
 		: await db.execute({ sql: "SELECT s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN push_localidades l ON l.endpoint = s.endpoint WHERE l.localidade = ?", args: [normalizarLocalidade(localidade)] });
@@ -279,6 +374,7 @@ export async function sendPushAlert(
 	url = "/",
 	localidade?: string,
 	endpoint?: string,
+	municipioSlug?: string,
 ): Promise<{ ok: number; falhas: number }> {
 	const c = loadConfig();
 	if (!pushConfigured()) {
@@ -287,7 +383,7 @@ export async function sendPushAlert(
 	}
 	setVapidDetails(c.vapidSubject!, c.vapidPublicKey!, c.vapidPrivateKey!);
 
-	let subs = await listPushSubscriptions(localidade);
+	let subs = await listPushSubscriptions(localidade, municipioSlug);
 	if (endpoint) subs = subs.filter(s => s.endpoint === endpoint);
 	if (subs.length === 0) return { ok: 0, falhas: 0 };
 
@@ -386,13 +482,14 @@ export async function sendEventPush(
 	corpo: string,
 	ttlMs = 0,
 	url = "/",
+	municipioSlug?: string,
 ): Promise<boolean> {
 	if (ttlMs > 0 && !(await canSendPush(evento, ttlMs))) {
 		logger.info("Push suprimido por cooldown", { evento, ttlMs });
 		return false;
 	}
-	const r = await sendPushAlert(titulo, corpo, url);
-	logger.info("Push processado", { evento, recebidos: r.ok, falhas: r.falhas });
+	const r = await sendPushAlert(titulo, corpo, url, undefined, undefined, municipioSlug);
+	logger.info("Push processado", { evento, municipioSlug, recebidos: r.ok, falhas: r.falhas });
 	if (r.ok > 0 || ttlMs === 0) {
 		if (ttlMs > 0) await markPushSent(evento);
 		return true;

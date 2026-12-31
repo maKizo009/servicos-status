@@ -109,66 +109,89 @@ function parseAcc(v: unknown): number | null {
 	return Number.isFinite(n) ? n : null;
 }
 
-/** Busca as leituras CEMADEN de Ipiranga/PR (1 chamada ao getJson2 do PR). */
-export async function fetchCemadenIpiranga(): Promise<CemadenState> {
+export interface CemadenParanaRaw {
+	ok: boolean;
+	lista: any[];
+	erro: string | null;
+	buscadoEm: number | null;
+}
+
+/** Busca todas as estações CEMADEN do PR em 1 única requisição. */
+export async function fetchCemadenParanaRaw(): Promise<CemadenParanaRaw> {
 	try {
 		const res = await fetch(`${GETJSON2_BASE}?uf=PR`, {
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			headers: { Accept: "application/json" },
 		});
 		if (!res.ok) {
-			return { estacoes: [], fonte: "Cemaden", atualizadoEm: null, erro: `HTTP ${res.status}` };
+			return { ok: false, lista: [], erro: `HTTP ${res.status}`, buscadoEm: null };
 		}
 		const lista = (await res.json()) as any[];
-		const estacoes: CemadenLeitura[] = lista
-			.filter((x) => Number(x.codibge) === CODIBGE_IPIRANGA)
-			.map((x) => {
-				const id = Number(x.idestacao);
-				// Frescor: o CEMADEN entrega em UTC. Estação velha NÃO pode virar "sem chuva".
-				const dh = x.datahoraUltimovalor ? String(x.datahoraUltimovalor) : null;
-				const ep = utcParaEpoch(dh);
-				const frescorMin = ep === null ? null : Math.round((Date.now() - ep) / 60_000);
-				// Estação FRESCA que manda "-" numa janela = ZERO chuva naquela janela
-				// (o CEMADEN só publica valor quando chove). Estação VELHA continua
-				// null = "sem dado" — nunca vira "sem chuva".
-				// Bug ao vivo 21/09/2026: com "-" virando null, o card mostrava "— em
-				// 24h" e o boletim dizia que chovia.
-				const semLeitura = frescorMin === null || frescorMin > CEMADEN_FRESCOR_MAX_MIN;
-				const accJanela = (v: unknown): number | null => {
-					const p = parseAcc(v);
-					return p === null && !semLeitura ? 0 : p;
-				};
-				return {
-					idestacao: id,
-					// Rótulo por localidade (Centro / São Brás) — nome técnico
-					// do CEMADEN vira fallback para estações novas.
-					nome: ROTULOS_LOCALIDADE[id] ?? String(x.nomeestacao || ""),
-					cidade: String(x.cidade || ""),
-					uf: String(x.uf || ""),
-					codibge: Number(x.codibge),
-					ultimoValor: accJanela(x.ultimovalor),
-					// CEMADEN entrega em UTC — converte para horário de Brasília.
-					dataHoraUltimoValor: utcParaHorarioBrasilia(
-						x.datahoraUltimovalor ? String(x.datahoraUltimovalor) : null,
-					),
-					acc1hr: accJanela(x.acc1hr),
-					acc3hr: accJanela(x.acc3hr),
-					acc6hr: accJanela(x.acc6hr),
-					acc12hr: accJanela(x.acc12hr),
-					acc24hr: accJanela(x.acc24hr),
-					acc48hr: accJanela(x.acc48hr),
-					acc72hr: accJanela(x.acc72hr),
-					acc96hr: accJanela(x.acc96hr),
-					frescorMin,
-					stale: frescorMin === null || frescorMin > CEMADEN_FRESCOR_MAX_MIN,
-				};
-			})
-			.sort((a, b) => a.idestacao - b.idestacao);
-
-		return { estacoes, fonte: "Cemaden", atualizadoEm: Date.now(), erro: null };
+		return {
+			ok: true,
+			lista: Array.isArray(lista) ? lista : [],
+			erro: null,
+			buscadoEm: Date.now(),
+		};
 	} catch (e: any) {
-		return { estacoes: [], fonte: "Cemaden", atualizadoEm: null, erro: e?.message || "falha" };
+		return { ok: false, lista: [], erro: e?.message || "falha", buscadoEm: null };
 	}
+}
+
+/** Projeta o payload CEMADEN/PR para qualquer município pelo código IBGE. */
+export function filtrarCemadenParaMunicipio(
+	raw: CemadenParanaRaw,
+	codigoIbge: number | string,
+	rotulosPersonalizados?: Record<number, string>,
+): CemadenState {
+	if (!raw.ok) {
+		return { estacoes: [], fonte: "Cemaden", atualizadoEm: null, erro: raw.erro };
+	}
+	const codAlvo = Number(codigoIbge);
+	const rotulos = rotulosPersonalizados ?? (codAlvo === CODIBGE_IPIRANGA ? ROTULOS_LOCALIDADE : {});
+	const estacoes: CemadenLeitura[] = raw.lista
+		.filter((x) => Number(x.codibge) === codAlvo)
+		.map((x) => {
+			const id = Number(x.idestacao);
+			const dh = x.datahoraUltimovalor ? String(x.datahoraUltimovalor) : null;
+			const ep = utcParaEpoch(dh);
+			const frescorMin = ep === null ? null : Math.round((Date.now() - ep) / 60_000);
+			const semLeitura = frescorMin === null || frescorMin > CEMADEN_FRESCOR_MAX_MIN;
+			const accJanela = (v: unknown): number | null => {
+				const p = parseAcc(v);
+				return p === null && !semLeitura ? 0 : p;
+			};
+			return {
+				idestacao: id,
+				nome: rotulos[id] ?? String(x.nomeestacao || ""),
+				cidade: String(x.cidade || ""),
+				uf: String(x.uf || ""),
+				codibge: Number(x.codibge),
+				ultimoValor: accJanela(x.ultimovalor),
+				dataHoraUltimoValor: utcParaHorarioBrasilia(
+					x.datahoraUltimovalor ? String(x.datahoraUltimovalor) : null,
+				),
+				acc1hr: accJanela(x.acc1hr),
+				acc3hr: accJanela(x.acc3hr),
+				acc6hr: accJanela(x.acc6hr),
+				acc12hr: accJanela(x.acc12hr),
+				acc24hr: accJanela(x.acc24hr),
+				acc48hr: accJanela(x.acc48hr),
+				acc72hr: accJanela(x.acc72hr),
+				acc96hr: accJanela(x.acc96hr),
+				frescorMin,
+				stale: frescorMin === null || frescorMin > CEMADEN_FRESCOR_MAX_MIN,
+			};
+		})
+		.sort((a, b) => a.idestacao - b.idestacao);
+
+	return { estacoes, fonte: "Cemaden", atualizadoEm: raw.buscadoEm ?? Date.now(), erro: null };
+}
+
+/** Busca as leituras CEMADEN de Ipiranga/PR (1 chamada ao getJson2 do PR). */
+export async function fetchCemadenIpiranga(): Promise<CemadenState> {
+	const raw = await fetchCemadenParanaRaw();
+	return filtrarCemadenParaMunicipio(raw, CODIBGE_IPIRANGA, ROTULOS_LOCALIDADE);
 }
 
 /**

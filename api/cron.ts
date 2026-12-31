@@ -103,18 +103,102 @@ export default async function handler(req: any, res: any) {
 		await tracker.init();
 		await ensureInitialized(tracker);
 
-		// Ciclo completo: clima + radar + nowcast (Camada A) + boletim NIM (Camada B),
-		// em paralelo com os checks de serviços. O texto da Camada B é persistido no
-		// Turso, então qualquer instância do /api/weather serve o texto atualizado.
-		const [weatherState, data] = await Promise.all([
+		// Ciclo multi-município:
+		//  1) Coleta regional única (Copel/Sanepar PR inteiro + Radar/GOES/GLM/ANA)
+		//  2) Projeção em memória para cada município ativo na tabela `municipios`
+		const { listarMunicipios } = await import("../src/municipios.js");
+		const { runChecksMultiMunicipio } = await import("../src/checker.js");
+		const { syncMunicipiosSecundarios } = await import("../src/sync-municipios.js");
+		const { saveServicesSnapshotMunicipio } = await import("../src/db.js");
+		const municipiosAtivos = await listarMunicipios({ apenasAtivos: true });
+
+		const [weatherState, checksPorMunicipio] = await Promise.all([
 			syncWeatherCycle(),
-			runAllChecks(config, tracker),
+			runChecksMultiMunicipio(config, tracker, municipiosAtivos),
 		]);
+		const data =
+			checksPorMunicipio.get("ipiranga") ??
+			(await runAllChecks(config, tracker));
+		const weatherPorMunicipio = await syncMunicipiosSecundarios(
+			weatherState,
+			municipiosAtivos,
+		);
+
 		try {
-			const report = await buildUnifiedReport(data, config.copelTotalConsumersCity);
 			await db.execute("CREATE TABLE IF NOT EXISTS services_snapshot (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)");
-			await db.execute({ sql: "INSERT OR REPLACE INTO services_snapshot (id, payload) VALUES (1, ?)", args: [JSON.stringify(report)] });
+			for (const mun of municipiosAtivos) {
+				const munData = checksPorMunicipio.get(mun.slug);
+				if (!munData) continue;
+				const report = await buildUnifiedReport(munData, mun.copelTotalUcs);
+				const payload = JSON.stringify(report);
+				await saveServicesSnapshotMunicipio(mun.slug, payload);
+				if (mun.slug === "ipiranga") {
+					await db.execute({ sql: "INSERT OR REPLACE INTO services_snapshot (id, payload) VALUES (1, ?)", args: [payload] });
+				}
+			}
 		} catch (error) { console.error("Falha ao salvar serviços", error); }
+
+		// Push segmentado para municípios secundários (ex.: Ponta Grossa):
+		// só envia a quem optou por receber alertas daquela cidade e respeita o piso de UCs.
+		for (const mun of municipiosAtivos) {
+			if (mun.slug === "ipiranga") continue;
+			try {
+				const munData = checksPorMunicipio.get(mun.slug);
+				const munWeather = weatherPorMunicipio.get(mun.slug);
+				const munUrl = `/?cidade=${encodeURIComponent(mun.slug)}`;
+				if (munData?.copelConsultaOk) {
+					const ucsAtivas = munData.copelOutages
+						.filter((o) => (o.tipoPrincipal || "").toUpperCase().includes("INTERRUPCAO"))
+						.reduce((sum, o) => sum + (Number(o.qtdConsumidores) || 0), 0);
+					const ucsNovas = munData.newCopelOutages.reduce(
+						(sum, o) => sum + (Number(o.qtdConsumidores) || 0),
+						0,
+					);
+					if (ucsAtivas >= mun.copelPushMinUcs && ucsNovas >= Math.min(50, mun.copelPushMinUcs)) {
+						const bairros = [
+							...new Set(
+								munData.copelOutages
+									.filter((o) => (o.tipoPrincipal || "").toUpperCase().includes("INTERRUPCAO"))
+									.map((o) => o.bairro)
+									.filter(Boolean),
+							),
+						].slice(0, 4);
+						const corpo = `A Copel informa ${ucsAtivas.toLocaleString("pt-BR")} unidades sem luz em ${mun.nome}${bairros.length ? ` (${bairros.join(", ")})` : ""}.`;
+						await sendEventPush(
+							`copel:${mun.slug}`,
+							`⚡ Energia em ${mun.nome}`,
+							corpo,
+							45 * 60_000,
+							munUrl,
+							mun.slug,
+						);
+					}
+				}
+				for (const intr of munData?.newSaneparInterruptions ?? []) {
+					await sendEventPush(
+						`sanepar:${mun.slug}:${intr.bairro || intr.inicio}`,
+						`🚱 Falta de água em ${intr.bairro || mun.nome} (Sanepar)`,
+						intr.motivo || "Manutenção na rede de abastecimento",
+						60 * 60_000,
+						munUrl,
+						mun.slug,
+					);
+				}
+				const nivel = munWeather?.alertaUnificado?.nivel;
+				if (munWeather && (nivel === "laranja" || nivel === "vermelho")) {
+					await sendEventPush(
+						`temporal:${mun.slug}`,
+						munWeather.alertaUnificado?.titulo || `⛈️ Alerta em ${mun.nome}`,
+						munWeather.alertaUnificado?.descricao || munWeather.regionalRainAlert || `Instabilidade severa próxima a ${mun.nome}.`,
+						60 * 60_000,
+						munUrl,
+						mun.slug,
+					);
+				}
+			} catch (err) {
+				console.error(`Falha ao processar alertas push de ${mun.slug}:`, String(err));
+			}
+		}
 
 		// Heartbeat por fonte (meta-monitoria, 30/09/2026): o ciclo completo é o
 		// único lugar que vê TODAS as fontes de uma vez — grava o que cada uma
