@@ -575,20 +575,31 @@ export function cruzarRelatoComRadar(
 	} | null,
 	agoraMs = Date.now(),
 	ponto?: { lat?: number | null; lon?: number | null } | null,
+	municipio?: {
+		lat: number;
+		lon: number;
+		bbox?: { minLat: number; maxLat: number; minLon: number; maxLon: number };
+	} | null,
 ): RelatoCruzamentoRadar {
-	// Valida coordenada dentro da área aproximada de Ipiranga; caso contrário usa sede.
+	// Valida coordenada dentro dos limites do município (padrão: Ipiranga); caso contrário usa sede.
+	const minLat = municipio?.bbox ? municipio.bbox.minLat - 0.15 : -25.4;
+	const maxLat = municipio?.bbox ? municipio.bbox.maxLat + 0.15 : -24.7;
+	const minLon = municipio?.bbox ? municipio.bbox.minLon - 0.15 : -51.0;
+	const maxLon = municipio?.bbox ? municipio.bbox.maxLon + 0.15 : -50.2;
+	const sedeLat = municipio?.lat ?? -25.0244;
+	const sedeLon = municipio?.lon ?? -50.5847;
 	const latValida =
 		typeof ponto?.lat === "number" &&
 		Number.isFinite(ponto.lat) &&
-		ponto.lat >= -25.4 &&
-		ponto.lat <= -24.7;
+		ponto.lat >= minLat &&
+		ponto.lat <= maxLat;
 	const lonValida =
 		typeof ponto?.lon === "number" &&
 		Number.isFinite(ponto.lon) &&
-		ponto.lon >= -51.0 &&
-		ponto.lon <= -50.2;
-	const refLat = latValida ? (ponto!.lat as number) : -25.0244;
-	const refLon = lonValida ? (ponto!.lon as number) : -50.5847;
+		ponto.lon >= minLon &&
+		ponto.lon <= maxLon;
+	const refLat = latValida ? (ponto!.lat as number) : sedeLat;
+	const refLon = lonValida ? (ponto!.lon as number) : sedeLon;
 
 	const nc = state?.nowcast ?? null;
 	const lastNcFrame = nc?.frames?.length

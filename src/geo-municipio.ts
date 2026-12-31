@@ -284,3 +284,85 @@ export function rotularLocalizacao(
 		municipio: null,
 	};
 }
+
+/**
+ * Retorna a bounding box [minLat, maxLat, minLon, maxLon] oficial do município
+ * na malha IBGE embutida (ou null se o código IBGE não estiver em PR/SC/SP).
+ */
+export function getBboxMunicipio(
+	codigoIbge: string,
+): { minLat: number; maxLat: number; minLon: number; maxLon: number } | null {
+	const idx = malha.findIndex((m) => m.c === codigoIbge);
+	if (idx < 0) return null;
+	return bboxOf(idx, malha[idx].g);
+}
+
+export interface GeoJsonFeature {
+	type: "Feature";
+	geometry: {
+		type: "Polygon";
+		coordinates: Ring[];
+	};
+	properties: {
+		code: string;
+		name: string;
+		uf: string;
+		isCenter: boolean;
+	};
+}
+
+export interface GeoJsonRegion {
+	type: "FeatureCollection";
+	features: GeoJsonFeature[];
+}
+
+/**
+ * Gera dinamicamente o FeatureCollection GeoJSON do município selecionado
+ * (`isCenter: true`) e de seus vizinhos dentro de `margemDeg` (~50 km padrão),
+ * no mesmo formato de `/ibge-ipiranga-region.json`. Permite adicionar novos
+ * municípios sem gerar arquivos GeoJSON estáticos.
+ */
+export function getGeoJsonRegiao(
+	codigoIbge: string,
+	margemDeg = 0.42,
+): GeoJsonRegion | null {
+	const centerIdx = malha.findIndex((m) => m.c === codigoIbge);
+	if (centerIdx < 0) return null;
+	const cb = bboxOf(centerIdx, malha[centerIdx].g);
+	const minLon = cb.minLon - margemDeg;
+	const maxLon = cb.maxLon + margemDeg;
+	const minLat = cb.minLat - margemDeg;
+	const maxLat = cb.maxLat + margemDeg;
+
+	const features: GeoJsonFeature[] = [];
+	for (let i = 0; i < malha.length; i++) {
+		const m = malha[i];
+		const bb = bboxOf(i, m.g);
+		if (
+			bb.maxLon < minLon ||
+			bb.minLon > maxLon ||
+			bb.maxLat < minLat ||
+			bb.minLat > maxLat
+		) {
+			continue;
+		}
+		features.push({
+			type: "Feature",
+			geometry: {
+				type: "Polygon",
+				coordinates: m.g,
+			},
+			properties: {
+				code: m.c,
+				name: m.n,
+				uf: ufFromCodigo(m.c),
+				isCenter: m.c === codigoIbge,
+			},
+		});
+	}
+
+	// Garante o município central primeiro (igual ibge-ipiranga-region.json)
+	features.sort((a, b) => Number(b.properties.isCenter) - Number(a.properties.isCenter));
+	return { type: "FeatureCollection", features };
+}
+

@@ -1,0 +1,232 @@
+{
+  "municipio": "Ponta Grossa",
+  "uf": "PR",
+  "ibge": "4119905",
+  "fonte": "IBGE Censo Demográfico 2022 (Malha Oficial de Bairros PR_bairros_CD2022 + Localidades do Brasil PR_localidades_2022)",
+  "localidades": [
+    {
+      "nome": "Boa Vista",
+      "lat": -25.05283,
+      "lon": -50.17467,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Cará-Cará",
+      "lat": -25.16517,
+      "lon": -50.10108,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Centro",
+      "lat": -25.09407,
+      "lon": -50.16043,
+      "tier": 1,
+      "tipo": "sede"
+    },
+    {
+      "nome": "Chapada",
+      "lat": -25.07644,
+      "lon": -50.21805,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Colônia Dona Luíza",
+      "lat": -25.14287,
+      "lon": -50.18104,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Contorno",
+      "lat": -25.10652,
+      "lon": -50.20624,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Estrela",
+      "lat": -25.11156,
+      "lon": -50.17192,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Guaragi",
+      "lat": -25.2738,
+      "lon": -50.237,
+      "tier": 1,
+      "tipo": "distrito"
+    },
+    {
+      "nome": "Itaiacoca",
+      "lat": -25.1192,
+      "lon": -49.9066,
+      "tier": 1,
+      "tipo": "distrito"
+    },
+    {
+      "nome": "Jardim Carvalho",
+      "lat": -25.05063,
+      "lon": -50.13808,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Neves",
+      "lat": -25.06797,
+      "lon": -50.11723,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Nova Rússia",
+      "lat": -25.08294,
+      "lon": -50.17963,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Oficinas",
+      "lat": -25.12213,
+      "lon": -50.14932,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Olarias",
+      "lat": -25.10908,
+      "lon": -50.14199,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Órfãs",
+      "lat": -25.0729,
+      "lon": -50.16291,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Piriquitos",
+      "lat": -25.041,
+      "lon": -50.2456,
+      "tier": 1,
+      "tipo": "distrito"
+    },
+    {
+      "nome": "Ronda",
+      "lat": -25.10424,
+      "lon": -50.17644,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Uvaia",
+      "lat": -25.0733,
+      "lon": -50.3852,
+      "tier": 1,
+      "tipo": "distrito"
+    },
+    {
+      "nome": "Uvaranas",
+      "lat": -25.09465,
+      "lon": -50.11788,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Vila Ildemira",
+      "lat": -25.04314,
+      "lon": -50.23886,
+      "tier": 1,
+      "tipo": "bairro"
+    },
+    {
+      "nome": "Biscaia",
+      "lat": -25.0663,
+      "lon": -49.8817,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Cambijuzinho",
+      "lat": -25.2872,
+      "lon": -49.8986,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Cerrado Grande",
+      "lat": -25.1438,
+      "lon": -49.8851,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Colônia Trindade",
+      "lat": -25.0671,
+      "lon": -50.3557,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Comunidade Quilombola Colônia Santa Cruz",
+      "lat": -25.2757,
+      "lon": -50.1342,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Comunidade Quilombola Sutil",
+      "lat": -25.3025,
+      "lon": -50.1176,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Lagoa dos Pintos",
+      "lat": -25.093,
+      "lon": -49.8928,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Pinheirinhos",
+      "lat": -24.9927,
+      "lon": -50.3614,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Povoado Pocinho",
+      "lat": -25.0717,
+      "lon": -49.8405,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Princesa dos Campos",
+      "lat": -24.9908,
+      "lon": -50.2821,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Roxo Roiz",
+      "lat": -25.2403,
+      "lon": -50.2258,
+      "tier": 2,
+      "tipo": "rural"
+    },
+    {
+      "nome": "Sete Salto de Cima",
+      "lat": -25.2072,
+      "lon": -49.7572,
+      "tier": 2,
+      "tipo": "rural"
+    }
+  ]
+}

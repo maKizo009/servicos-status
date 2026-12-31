@@ -311,12 +311,48 @@ export async function initDb(): Promise<Client> {
 			"ALTER TABLE radar_dissipacao ADD COLUMN quadrante_oeste INTEGER",
 			"ALTER TABLE radar_dissipacao ADD COLUMN tendencia_raios TEXT",
 			"ALTER TABLE radar_dissipacao ADD COLUMN tendencia_topo TEXT",
+			"ALTER TABLE radar_dissipacao ADD COLUMN municipio_slug TEXT DEFAULT 'ipiranga'",
+			"ALTER TABLE relatos_tempo ADD COLUMN municipio_slug TEXT DEFAULT 'ipiranga'",
+			"ALTER TABLE event_history ADD COLUMN municipio_slug TEXT DEFAULT 'ipiranga'",
 		]) {
 			try {
 				await db.execute(alterSql);
 			} catch {
 				// coluna já existe
 			}
+		}
+
+		// Fundação multi-município: cadastro de cidades, caches por slug e push N:N
+		try {
+			const { garantirTabelaMunicipios } = await import("./municipios.js");
+			await garantirTabelaMunicipios();
+			await db.execute(`CREATE TABLE IF NOT EXISTS weather_state_municipios (
+				municipio_slug TEXT PRIMARY KEY,
+				payload TEXT NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`);
+			await db.execute(`CREATE TABLE IF NOT EXISTS services_snapshot_municipios (
+				municipio_slug TEXT PRIMARY KEY,
+				payload TEXT NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`);
+			await db.execute(`CREATE TABLE IF NOT EXISTS push_subscription_municipios (
+				endpoint TEXT NOT NULL,
+				municipio_slug TEXT NOT NULL,
+				created_at INTEGER NOT NULL,
+				PRIMARY KEY (endpoint, municipio_slug)
+			)`);
+			await db.execute(
+				"CREATE INDEX IF NOT EXISTS idx_push_sub_mun_slug ON push_subscription_municipios(municipio_slug)",
+			);
+			// Migração automática: assinantes legados continuam recebendo alertas de Ipiranga
+			await db.execute(`INSERT OR IGNORE INTO push_subscription_municipios (endpoint, municipio_slug, created_at)
+				SELECT endpoint, 'ipiranga', created_at FROM push_subscriptions
+				WHERE endpoint NOT IN (SELECT DISTINCT endpoint FROM push_subscription_municipios)`);
+		} catch (err) {
+			logger.warn("Inicialização de tabelas multi-município falhou (isolado)", {
+				error: err instanceof Error ? err.message : String(err),
+			});
 		}
 
 		logger.info(
@@ -499,8 +535,10 @@ export async function salvarRelatoTempo(
 	sessionHash: string,
 	agoraMs = Date.now(),
 	cruzamento?: import("./convective-indices.js").RelatoCruzamentoRadar | null,
+	municipioSlug = "ipiranga",
 ): Promise<{ saved: boolean; duplicado: boolean }> {
 	const db = await getDbClient();
+	const slug = municipioSlug || "ipiranga";
 	await db.execute(`CREATE TABLE IF NOT EXISTS relatos_tempo (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		tipo TEXT NOT NULL,
@@ -516,7 +554,8 @@ export async function salvarRelatoTempo(
 		radar_cenario TEXT,
 		cape_jkg REAL,
 		shear_06_kmh REAL,
-		barlavento_alerta INTEGER
+		barlavento_alerta INTEGER,
+		municipio_slug TEXT DEFAULT 'ipiranga'
 	)`);
 	const janelaDedup = agoraMs - 15 * 60_000;
 	const recent = await db.execute({
@@ -526,31 +565,32 @@ export async function salvarRelatoTempo(
 	if (recent.rows.length > 0) {
 		return { saved: false, duplicado: true };
 	}
-	try {
-		await db.execute({
-			sql: `INSERT INTO relatos_tempo (
+	const insertSql = `INSERT INTO relatos_tempo (
 				tipo, bairro, session_hash, criado_em,
 				radar_frame_ts, radar_defasagem_min, radar_dbz_local,
 				radar_dist_nucleo_km, radar_tendencia, radar_outflow,
-				radar_cenario, cape_jkg, shear_06_kmh, barlavento_alerta
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			args: [
-				tipo,
-				bairro.slice(0, 60),
-				sessionHash,
-				agoraMs,
-				cruzamento?.radarFrameTs ?? null,
-				cruzamento?.radarDefasagemMin ?? null,
-				cruzamento?.radarDbzLocal ?? null,
-				cruzamento?.radarDistNucleoKm ?? null,
-				cruzamento?.radarTendencia ?? null,
-				cruzamento ? (cruzamento.radarOutflow ? 1 : 0) : null,
-				cruzamento?.radarCenario ?? null,
-				cruzamento?.capeJkg ?? null,
-				cruzamento?.shear06Kmh ?? null,
-				cruzamento ? (cruzamento.barlaventoAlerta ? 1 : 0) : null,
-			],
-		});
+				radar_cenario, cape_jkg, shear_06_kmh, barlavento_alerta,
+				municipio_slug
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+	const insertArgs = [
+		tipo,
+		bairro.slice(0, 60),
+		sessionHash,
+		agoraMs,
+		cruzamento?.radarFrameTs ?? null,
+		cruzamento?.radarDefasagemMin ?? null,
+		cruzamento?.radarDbzLocal ?? null,
+		cruzamento?.radarDistNucleoKm ?? null,
+		cruzamento?.radarTendencia ?? null,
+		cruzamento ? (cruzamento.radarOutflow ? 1 : 0) : null,
+		cruzamento?.radarCenario ?? null,
+		cruzamento?.capeJkg ?? null,
+		cruzamento?.shear06Kmh ?? null,
+		cruzamento ? (cruzamento.barlaventoAlerta ? 1 : 0) : null,
+		slug,
+	];
+	try {
+		await db.execute({ sql: insertSql, args: insertArgs });
 	} catch {
 		// Migra colunas caso a tabela tenha sido criada na versão anterior
 		for (const alterSql of [
@@ -564,6 +604,7 @@ export async function salvarRelatoTempo(
 			"ALTER TABLE relatos_tempo ADD COLUMN cape_jkg REAL",
 			"ALTER TABLE relatos_tempo ADD COLUMN shear_06_kmh REAL",
 			"ALTER TABLE relatos_tempo ADD COLUMN barlavento_alerta INTEGER",
+			"ALTER TABLE relatos_tempo ADD COLUMN municipio_slug TEXT DEFAULT 'ipiranga'",
 		]) {
 			try {
 				await db.execute(alterSql);
@@ -571,44 +612,27 @@ export async function salvarRelatoTempo(
 				// já existe
 			}
 		}
-		await db.execute({
-			sql: `INSERT INTO relatos_tempo (
-				tipo, bairro, session_hash, criado_em,
-				radar_frame_ts, radar_defasagem_min, radar_dbz_local,
-				radar_dist_nucleo_km, radar_tendencia, radar_outflow,
-				radar_cenario, cape_jkg, shear_06_kmh, barlavento_alerta
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			args: [
-				tipo,
-				bairro.slice(0, 60),
-				sessionHash,
-				agoraMs,
-				cruzamento?.radarFrameTs ?? null,
-				cruzamento?.radarDefasagemMin ?? null,
-				cruzamento?.radarDbzLocal ?? null,
-				cruzamento?.radarDistNucleoKm ?? null,
-				cruzamento?.radarTendencia ?? null,
-				cruzamento ? (cruzamento.radarOutflow ? 1 : 0) : null,
-				cruzamento?.radarCenario ?? null,
-				cruzamento?.capeJkg ?? null,
-				cruzamento?.shear06Kmh ?? null,
-				cruzamento ? (cruzamento.barlaventoAlerta ? 1 : 0) : null,
-			],
-		});
+		await db.execute({ sql: insertSql, args: insertArgs });
 	}
 	return { saved: true, duplicado: false };
 }
 
-/** Resumo agregado de relatos de moradores desde `desdeMs`. */
+/** Resumo agregado de relatos de moradores desde `desdeMs` (opcionalmente filtrado por município). */
 export async function lerResumoRelatosTempo(
 	desdeMs: number,
+	municipioSlug?: string,
 ): Promise<ResumoRelatosTempo> {
 	const db = await getDbClient();
 	try {
-		const res = await db.execute({
-			sql: "SELECT tipo, COUNT(*) as cnt FROM relatos_tempo WHERE criado_em >= ? GROUP BY tipo",
-			args: [desdeMs],
-		});
+		const res = municipioSlug
+			? await db.execute({
+					sql: "SELECT tipo, COUNT(*) as cnt FROM relatos_tempo WHERE criado_em >= ? AND COALESCE(municipio_slug, 'ipiranga') = ? GROUP BY tipo",
+					args: [desdeMs, municipioSlug],
+				})
+			: await db.execute({
+					sql: "SELECT tipo, COUNT(*) as cnt FROM relatos_tempo WHERE criado_em >= ? GROUP BY tipo",
+					args: [desdeMs],
+				});
 		const out: ResumoRelatosTempo = {
 			total: 0,
 			ventania: 0,
@@ -1064,3 +1088,180 @@ export async function saveInstabilidadeSample(sample: NonNullable<import("./type
 		args: [Math.floor(sample.consultadoEm / 3600000), sample.validoPara, sample.fuso, sample.fonte, sample.consultadoEm, sample.cape, sample.cin],
 	});
 }
+
+// ─── Persistência multi-município (cache por slug + push N:N) ───────────────
+
+export async function saveWeatherStateCacheMunicipio(
+	municipioSlug: string,
+	payload: string,
+): Promise<void> {
+	const db = await getDbClient();
+	const agora = Date.now();
+	await db.execute(`CREATE TABLE IF NOT EXISTS weather_state_municipios (
+		municipio_slug TEXT PRIMARY KEY,
+		payload TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`);
+	await db.execute({
+		sql: "INSERT INTO weather_state_municipios (municipio_slug, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(municipio_slug) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at",
+		args: [municipioSlug, payload, agora],
+	});
+	// Mantém retrocompatibilidade com leitores legados para o município padrão
+	if (municipioSlug === "ipiranga") {
+		await saveWeatherStateCache(payload);
+	}
+}
+
+export async function getWeatherStateCacheMunicipio(
+	municipioSlug: string,
+): Promise<WeatherStateCacheRecord | null> {
+	const db = await getDbClient();
+	try {
+		const res = await db.execute({
+			sql: "SELECT payload, updated_at as updatedAt FROM weather_state_municipios WHERE municipio_slug = ?",
+			args: [municipioSlug],
+		});
+		if (res.rows.length > 0) {
+			const row = res.rows[0] as Record<string, unknown>;
+			return {
+				payload: String(row.payload),
+				updatedAt: Number(row.updatedAt),
+			};
+		}
+	} catch {
+		// tabela ainda não criada — cai no fallback legado para ipiranga
+	}
+	if (municipioSlug === "ipiranga") {
+		return getWeatherStateCache();
+	}
+	return null;
+}
+
+export async function saveServicesSnapshotMunicipio(
+	municipioSlug: string,
+	payload: string,
+): Promise<void> {
+	const db = await getDbClient();
+	const agora = Date.now();
+	await db.execute(`CREATE TABLE IF NOT EXISTS services_snapshot_municipios (
+		municipio_slug TEXT PRIMARY KEY,
+		payload TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`);
+	await db.execute({
+		sql: "INSERT INTO services_snapshot_municipios (municipio_slug, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(municipio_slug) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at",
+		args: [municipioSlug, payload, agora],
+	});
+}
+
+export async function getServicesSnapshotMunicipio(
+	municipioSlug: string,
+): Promise<WeatherStateCacheRecord | null> {
+	const db = await getDbClient();
+	try {
+		const res = await db.execute({
+			sql: "SELECT payload, updated_at as updatedAt FROM services_snapshot_municipios WHERE municipio_slug = ?",
+			args: [municipioSlug],
+		});
+		if (res.rows.length > 0) {
+			const row = res.rows[0] as Record<string, unknown>;
+			return {
+				payload: String(row.payload),
+				updatedAt: Number(row.updatedAt),
+			};
+		}
+	} catch {
+		// fallback para tabela legada
+	}
+	if (municipioSlug === "ipiranga") {
+		try {
+			const legacy = await db.execute(
+				"SELECT payload, updated_at as updatedAt FROM services_snapshot WHERE id = 1",
+			);
+			if (legacy.rows.length > 0) {
+				const row = legacy.rows[0] as Record<string, unknown>;
+				return {
+					payload: String(row.payload),
+					updatedAt: Number(row.updatedAt ?? Date.now()),
+				};
+			}
+		} catch {}
+	}
+	return null;
+}
+
+/** Lista os slugs de municípios que uma assinatura Web Push escolheu acompanhar. */
+export async function listarMunicipiosPush(endpoint: string): Promise<string[]> {
+	const db = await getDbClient();
+	await db.execute(`CREATE TABLE IF NOT EXISTS push_subscription_municipios (
+		endpoint TEXT NOT NULL,
+		municipio_slug TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (endpoint, municipio_slug)
+	)`);
+	const res = await db.execute({
+		sql: "SELECT municipio_slug FROM push_subscription_municipios WHERE endpoint = ? ORDER BY municipio_slug ASC",
+		args: [endpoint],
+	});
+	return res.rows.map((r) => String((r as Record<string, unknown>).municipio_slug));
+}
+
+/**
+ * Substitui a lista de municípios acompanhados por uma inscrição Web Push.
+ * Permite ao morador escolher 1, 2 ou N cidades (ex.: Ipiranga + Ponta Grossa).
+ */
+export async function definirMunicipiosPush(
+	endpoint: string,
+	slugs: string[],
+): Promise<string[]> {
+	const db = await getDbClient();
+	await db.execute(`CREATE TABLE IF NOT EXISTS push_subscription_municipios (
+		endpoint TEXT NOT NULL,
+		municipio_slug TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (endpoint, municipio_slug)
+	)`);
+	const unicos = [...new Set(slugs.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+	const finalSlugs = unicos.length > 0 ? unicos : ["ipiranga"];
+	const agora = Date.now();
+	await db.execute({
+		sql: "DELETE FROM push_subscription_municipios WHERE endpoint = ?",
+		args: [endpoint],
+	});
+	for (const slug of finalSlugs) {
+		await db.execute({
+			sql: "INSERT OR IGNORE INTO push_subscription_municipios (endpoint, municipio_slug, created_at) VALUES (?, ?, ?)",
+			args: [endpoint, slug, agora],
+		});
+	}
+	return finalSlugs;
+}
+
+/** Lista endpoints ativos inscritos para receber alertas de um município específico. */
+export async function listarEndpointsPorMunicipio(
+	municipioSlug: string,
+): Promise<Array<{ endpoint: string; p256dh: string; auth: string }>> {
+	const db = await getDbClient();
+	await db.execute(`CREATE TABLE IF NOT EXISTS push_subscription_municipios (
+		endpoint TEXT NOT NULL,
+		municipio_slug TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (endpoint, municipio_slug)
+	)`);
+	const res = await db.execute({
+		sql: `SELECT s.endpoint, s.p256dh, s.auth
+			FROM push_subscriptions s
+			INNER JOIN push_subscription_municipios m ON m.endpoint = s.endpoint
+			WHERE m.municipio_slug = ?`,
+		args: [municipioSlug],
+	});
+	return res.rows.map((r) => {
+		const row = r as Record<string, unknown>;
+		return {
+			endpoint: String(row.endpoint),
+			p256dh: String(row.p256dh),
+			auth: String(row.auth),
+		};
+	});
+}
+

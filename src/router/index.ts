@@ -673,16 +673,49 @@ export async function handleRequest(
 				});
 			}
 		}
+		// ===== Cadastro agnóstico de municípios + contorno IBGE dinâmico =====
+		if (path === "/api/municipios" && (method === "GET" || method === "HEAD")) {
+			const { listarMunicipios, resumirMunicipioPublico } = await import("../municipios.js");
+			const lista = await listarMunicipios({ apenasAtivos: true });
+			return Response.json(
+				{
+					municipios: lista.map(resumirMunicipioPublico),
+					padrao: lista.find((m) => m.padrao)?.slug ?? "ipiranga",
+					total: lista.length,
+				},
+				{ headers: edgeCacheHeaders(60, 300, 900) },
+			);
+		}
+		if (path.startsWith("/api/geo/") && (method === "GET" || method === "HEAD")) {
+			const slugRaw = decodeURIComponent(path.slice("/api/geo/".length)).replace(/\.json$/i, "");
+			const { obterMunicipio } = await import("../municipios.js");
+			const { getGeoJsonRegiao } = await import("../geo-municipio.js");
+			const mun = await obterMunicipio(slugRaw, { apenasAtivos: false, fallbackPadrao: false });
+			if (!mun) {
+				return Response.json({ error: "Município não encontrado" }, { status: 404 });
+			}
+			const geo = getGeoJsonRegiao(mun.codigoIbge);
+			if (!geo) {
+				return Response.json({ error: "Malha IBGE indisponível para o município" }, { status: 404 });
+			}
+			return Response.json(geo, {
+				headers: edgeCacheHeaders(3600, 86400, 604800),
+			});
+		}
+
 		// ===== Relatos rápidos de moradores (1 toque: ventania, chuva forte, granizo, passou ao lado) =====
 		if (path === "/api/relatos-tempo" && (method === "GET" || method === "HEAD")) {
+			const { obterMunicipio } = await import("../municipios.js");
+			const mun = await obterMunicipio(url.searchParams.get("cidade"), { fallbackPadrao: true });
+			const slug = mun?.slug ?? "ipiranga";
 			const { lerResumoRelatosTempo } = await import("../db.js");
 			const agora = Date.now();
 			const [ultimas3h, ultimas24h] = await Promise.all([
-				lerResumoRelatosTempo(agora - 3 * 3600_000),
-				lerResumoRelatosTempo(agora - 24 * 3600_000),
+				lerResumoRelatosTempo(agora - 3 * 3600_000, slug),
+				lerResumoRelatosTempo(agora - 24 * 3600_000, slug),
 			]);
 			return Response.json(
-				{ ultimas3h, ultimas24h, timestamp: agora },
+				{ municipio: slug, ultimas3h, ultimas24h, timestamp: agora },
 				{
 					headers: edgeCacheHeaders(15, 30, 120),
 				},
@@ -707,6 +740,7 @@ export async function handleRequest(
 				const body = (await getReqJson(req)) as {
 					tipo?: string;
 					bairro?: string;
+					municipio?: string;
 					lat?: number | null;
 					lon?: number | null;
 					sessionId?: string;
@@ -728,8 +762,14 @@ export async function handleRequest(
 					.replace(/[^\p{L}\p{N}\s'()-]/gu, "")
 					.trim()
 					.slice(0, 50);
+				const { obterMunicipio } = await import("../municipios.js");
+				const mun = await obterMunicipio(
+					body?.municipio ?? url.searchParams.get("cidade"),
+					{ fallbackPadrao: true },
+				);
+				const municipioSlug = mun?.slug ?? "ipiranga";
 				const { createHash } = await import("node:crypto");
-				const sessionKey = `${ip}|${String(body?.sessionId ?? "").slice(0, 64)}`;
+				const sessionKey = `${ip}|${municipioSlug}|${String(body?.sessionId ?? "").slice(0, 64)}`;
 				const sessionHash = createHash("sha256")
 					.update(sessionKey)
 					.digest("hex")
@@ -740,10 +780,15 @@ export async function handleRequest(
 				const weatherState =
 					getCachedWeatherState() ?? (await loadWeatherState(3 * 60 * 60_000).catch(() => null));
 				const { cruzarRelatoComRadar } = await import("../convective-indices.js");
-				const cruzamentoRadar = cruzarRelatoComRadar(weatherState, agora, {
-					lat: typeof body?.lat === "number" ? body.lat : null,
-					lon: typeof body?.lon === "number" ? body.lon : null,
-				});
+				const cruzamentoRadar = cruzarRelatoComRadar(
+					weatherState,
+					agora,
+					{
+						lat: typeof body?.lat === "number" ? body.lat : null,
+						lon: typeof body?.lon === "number" ? body.lon : null,
+					},
+					mun ? { lat: mun.lat, lon: mun.lon, bbox: mun.bbox } : null,
+				);
 				const { lerResumoRelatosTempo, salvarRelatoTempo } = await import("../db.js");
 				const res = await salvarRelatoTempo(
 					tipo as import("../db.js").TipoRelatoTempo,
@@ -751,14 +796,16 @@ export async function handleRequest(
 					sessionHash,
 					agora,
 					cruzamentoRadar,
+					municipioSlug,
 				);
 				const [ultimas3h, ultimas24h] = await Promise.all([
-					lerResumoRelatosTempo(agora - 3 * 3600_000),
-					lerResumoRelatosTempo(agora - 24 * 3600_000),
+					lerResumoRelatosTempo(agora - 3 * 3600_000, municipioSlug),
+					lerResumoRelatosTempo(agora - 24 * 3600_000, municipioSlug),
 				]);
 				return Response.json(
 					{
 						status: res.duplicado ? "duplicado" : "ok",
+						municipio: municipioSlug,
 						saved: res.saved,
 						duplicado: res.duplicado,
 						cruzamentoRadar,
