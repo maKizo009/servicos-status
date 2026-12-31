@@ -1753,7 +1753,14 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
 }
 .wx-relato-btn:hover{border-color:var(--md-sys-color-primary);background:var(--md-sys-color-surface-container-high)}
 .wx-relato-btn[aria-pressed="true"]{border-color:var(--md-sys-color-primary);background:color-mix(in srgb,var(--md-sys-color-primary) 16%,transparent);color:var(--md-sys-color-primary)}
+.wx-relato-loc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--text2)}
+.wx-relato-loc select{
+  border:1px solid var(--border);background:var(--card);color:var(--text);
+  border-radius:8px;padding:4px 8px;min-height:32px;font-size:12.5px;max-width:220px
+}
 .wx-relato-status{margin:0;font-size:12.5px;color:var(--text3);min-height:16px}
+.raios-dot{width:7px;height:7px;border-radius:50%;background:#f59e0b;display:inline-block;flex:none}
+.raios-dot[hidden]{display:none}
 
 /* Subtítulos de seção: sentence case (caixa alta só onde é sigla). */
 .panel-subhead{
@@ -2367,8 +2374,9 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
               <span>Localidades</span>
             </button>
             <button type="button" class="radar-layer-chip" id="radarLayerRaios" aria-pressed="false" title="Mostrar descargas elétricas em tempo real (GOES-19 GLM)">
-              <span class="ms" aria-hidden="true">flash_on</span>
-              <span id="radarLayerRaiosLabel">Raios (GLM)</span>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style="flex:none"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+              <span id="radarLayerRaiosLabel">Raios</span>
+              <span class="raios-dot" id="radarLayerRaiosDot" hidden title="Descargas elétricas ativas no corredor"></span>
             </button>
             <button type="button" class="radar-layer-focus" id="radarFocusEnergia" hidden title="Aproximar nas quedas de energia em Ipiranga">
               <span class="ms" aria-hidden="true">place</span>
@@ -2574,6 +2582,20 @@ html.trocando-tema, html.trocando-tema *{transition:none !important}
           <div class="wx-relato-head">
             <span>O que está chegando aí agora?</span>
             <span id="wxRelatoResumo" style="font-weight:500;color:var(--text3)"></span>
+          </div>
+          <div class="wx-relato-loc">
+            <label for="wxRelatoLocalidade">Localidade (opcional):</label>
+            <select id="wxRelatoLocalidade" aria-label="Localidade do relato">
+              <option value="">Ipiranga (geral)</option>
+              <option value="Centro">Centro</option>
+              <option value="Avencal">Avencal</option>
+              <option value="São Brás">São Brás</option>
+              <option value="Coatis (Quatis)">Coatis (Quatis)</option>
+              <option value="Taboão">Taboão</option>
+              <option value="Descalvado">Descalvado</option>
+              <option value="Progresso">Progresso</option>
+              <option value="Zona Rural">Zona Rural</option>
+            </select>
           </div>
           <div class="wx-relato-btns" role="group" aria-label="Registrar observação rápida">
             <button type="button" class="wx-relato-btn" data-relato="ventania" aria-pressed="false">💨 Só ventania</button>
@@ -3322,6 +3344,7 @@ function loadIpirangaLocalidades(){
     if(json && Array.isArray(json.localidades)){
       ipirangaLocalidades = json.localidades.filter((l) => l && l.nome && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lon)));
       renderLocalidadesLayer();
+      if(typeof populateRelatoLocalidades === 'function') populateRelatoLocalidades();
       if(copelLastService) renderCopelMapView();
     }
   }).catch(() => {});
@@ -3658,8 +3681,12 @@ function renderCopelMapMarkers(){
 function focusAllCopelOutagesOnRadar(openFullscreen){
   if(!map && typeof initWeatherMap === 'function') initWeatherMap();
   if(!map) return;
+  if(typeof mapProduct !== 'undefined' && mapProduct !== 'radar' && typeof selectMapProduct === 'function'){
+    selectMapProduct('radar');
+  }
   if(!copelLayerEnabled) setCopelLayerEnabled(true, true);
   if(typeof enableRadarBackground === 'function') enableRadarBackground();
+  if(!copelMarkersLayer) attachCopelLayerToWeatherMap();
 
   const radarCard = document.getElementById('radarCard');
   if(openFullscreen && radarCard && !radarCard.classList.contains('is-fullscreen')){
@@ -3693,8 +3720,12 @@ window.focusAllCopelOutagesOnRadar = focusAllCopelOutagesOnRadar;
 function focusCopelOccurrence(occKey){
   if(!map && typeof initWeatherMap === 'function') initWeatherMap();
   if(!map) return;
+  if(typeof mapProduct !== 'undefined' && mapProduct !== 'radar' && typeof selectMapProduct === 'function'){
+    selectMapProduct('radar');
+  }
   if(!copelLayerEnabled) setCopelLayerEnabled(true, true);
   if(typeof enableRadarBackground === 'function') enableRadarBackground();
+  if(!copelMarkersLayer) attachCopelLayerToWeatherMap();
 
   const occ = copelFilteredOccs.find((o) => o.key === occKey);
   if(!occ || !occ.points.length) return;
@@ -3743,6 +3774,9 @@ function initCopelControls(){
     locsBtn.addEventListener('click', () => {
       setLocalidadesLayerEnabled(!localidadesLayerEnabled, true);
       if(localidadesLayerEnabled){
+        if(typeof mapProduct !== 'undefined' && mapProduct !== 'radar' && typeof selectMapProduct === 'function'){
+          selectMapProduct('radar');
+        }
         loadIpirangaLocalidades();
         if(typeof enableRadarBackground === 'function') enableRadarBackground();
         if(map && map.getZoom() < 10.5){
@@ -4797,7 +4831,7 @@ async function refreshGlmLightningLayer(preferredKey) {
     if (glmTileLayer) map.removeLayer(glmTileLayer);
     glmFrameKey = key;
     glmTileLayer = L.tileLayer(realEarthTileTemplate(realEarthGlm, key), {
-      pane: 'radarPane', opacity: 0.92, maxNativeZoom: 7, maxZoom: 18, tileSize: 256, zIndex: 450, crossOrigin: true
+      pane: 'radarPane', opacity: 0.52, maxNativeZoom: 7, maxZoom: 18, tileSize: 256, zIndex: 435, crossOrigin: true
     }).addTo(map);
   } catch (e) {
     console.warn('Camada de raios GLM indisponível', e);
@@ -5744,10 +5778,12 @@ function renderNowcastCard(data) {
   /* Última VARREDURA = o mesmo frame que o jogador do radar mostra (antes a
      tela exibia 12:10 num lugar e 12:00 em outro). */
   const passados = (data && data.radar && data.radar.radar && data.radar.radar.past) || [];
-  const ultima = passados.length ? passados[passados.length - 1].time : (nc.frames[nc.frames.length - 1]||{}).time || null;
+  const ultimaMs = passados.length
+    ? passados[passados.length - 1].time * 1000
+    : ((nc.frames[nc.frames.length - 1] || {}).time || null);
   const linhas = [];
-  if (ultima) {
-    linhas.push(`<div class="fact-linha"><span>Varredura usada na análise</span><strong>${new Date(ultima * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</strong></div>`);
+  if (ultimaMs) {
+    linhas.push(`<div class="fact-linha"><span>Varredura usada na análise</span><strong>${new Date(ultimaMs).toLocaleTimeString('pt-BR', { timeZone: brasilia, hour: '2-digit', minute: '2-digit' })}</strong></div>`);
   }
   if (perto) {
     linhas.push(`<div class="fact-linha"><span>Chuva no radar</span><strong>${esc(intensityMap[dom] || dom)}</strong></div>`);
@@ -5790,11 +5826,10 @@ function renderStormDiagnosis(data) {
   const barl = data?.barlavento;
   const hist = data?.historicoDissipacao;
 
-  // Atualiza rótulo da camada de raios (GLM) e recarrega tiles se estiver ligada
-  const raiosLbl = document.getElementById('radarLayerRaiosLabel');
-  if (raiosLbl && glm?.ok) {
-    const ativo = glm.pixelsAtivosAgora > 0;
-    raiosLbl.textContent = ativo ? 'Raios (GLM) · ativo' : 'Raios (GLM)';
+  // Atualiza indicador discreto da camada de raios (GLM) sem induzir que a camada esteja ligada
+  const raiosDot = document.getElementById('radarLayerRaiosDot');
+  if (raiosDot && glm?.ok) {
+    raiosDot.hidden = !(glm.pixelsAtivosAgora > 0);
     if (glmLayerVisible && glm.frameKey) refreshGlmLightningLayer(glm.frameKey);
   }
 
@@ -5883,12 +5918,35 @@ function updateRelatoResumoUI(resumo) {
   el.textContent = `Últimas 24 h: ${partes.join(' · ')}`;
 }
 
+function populateRelatoLocalidades() {
+  const sel = document.getElementById('wxRelatoLocalidade');
+  if (!sel || !Array.isArray(ipirangaLocalidades) || !ipirangaLocalidades.length) return;
+  const saved = (() => { try { return localStorage.getItem('mi-relato-loc-v1') || ''; } catch { return ''; } })();
+  const prev = sel.value || saved;
+  const seen = new Set(['', 'Centro', 'Zona Rural']);
+  const opts = [
+    { nome: '', label: 'Ipiranga (geral)' },
+    { nome: 'Centro', label: 'Centro' },
+  ];
+  const ordenadas = [...ipirangaLocalidades].sort((a, b) => (a.tier || 2) - (b.tier || 2) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  for (const loc of ordenadas) {
+    if (!loc.nome || seen.has(loc.nome)) continue;
+    seen.add(loc.nome);
+    opts.push({ nome: loc.nome, label: loc.nome });
+  }
+  opts.push({ nome: 'Zona Rural', label: 'Zona Rural (outra)' });
+  sel.innerHTML = opts.map((o) => `<option value="${esc(o.nome)}">${esc(o.label)}</option>`).join('');
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
 (function wireRelatoTempo() {
   const bar = document.getElementById('wxRelatoBar');
   if (!bar) return;
   const statusEl = document.getElementById('wxRelatoStatus');
+  const locSel = document.getElementById('wxRelatoLocalidade');
   const btns = [...bar.querySelectorAll('.wx-relato-btn')];
   const sessionKey = 'mi-relato-session-v1';
+  const locKey = 'mi-relato-loc-v1';
   let sessionId = '';
   try {
     sessionId = localStorage.getItem(sessionKey) || '';
@@ -5896,7 +5954,17 @@ function updateRelatoResumoUI(resumo) {
       sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
       localStorage.setItem(sessionKey, sessionId);
     }
+    const savedLoc = localStorage.getItem(locKey) || '';
+    if (locSel && savedLoc && [...locSel.options].some((o) => o.value === savedLoc)) {
+      locSel.value = savedLoc;
+    }
   } catch {}
+
+  if (locSel) {
+    locSel.addEventListener('change', () => {
+      try { localStorage.setItem(locKey, locSel.value || ''); } catch {}
+    });
+  }
 
   fetch('/api/relatos-tempo').then((r) => r.ok ? r.json() : null).then((d) => {
     if (d?.ultimas24h) updateRelatoResumoUI(d.ultimas24h);
@@ -5906,21 +5974,44 @@ function updateRelatoResumoUI(resumo) {
     btn.addEventListener('click', async () => {
       const tipo = btn.dataset.relato;
       if (!tipo) return;
+      const bairro = locSel ? (locSel.value || '') : '';
+      // Usa coordenadas apenas do catálogo público de localidades (nunca pede GPS).
+      let lat = null, lon = null;
+      if (bairro && Array.isArray(ipirangaLocalidades)) {
+        const hit = ipirangaLocalidades.find((l) => l.nome === bairro);
+        if (hit && Number.isFinite(Number(hit.lat)) && Number.isFinite(Number(hit.lon))) {
+          lat = Number(hit.lat);
+          lon = Number(hit.lon);
+        }
+      }
+      if (lat == null && bairro === 'Centro') {
+        lat = -25.0244; lon = -50.5847;
+      }
       btns.forEach((b) => { b.disabled = true; b.setAttribute('aria-pressed', String(b === btn)); });
-      if (statusEl) statusEl.textContent = 'Registrando observação…';
+      if (statusEl) statusEl.textContent = 'Registrando e cruzando com o radar…';
       try {
         const resp = await fetch('/api/relatos-tempo', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tipo, sessionId }),
+          body: JSON.stringify({ tipo, bairro, lat, lon, sessionId }),
         });
         const data = await resp.json().catch(() => ({}));
         if (resp.ok) {
           if (data.ultimas24h) updateRelatoResumoUI(data.ultimas24h);
           if (statusEl) {
-            statusEl.textContent = data.duplicado
-              ? 'Seu relato recente já foi contabilizado (aguarde 15 min para enviar outro).'
-              : 'Obrigado! Seu relato ajuda a calibrar o Monitor Ipiranga.';
+            if (data.duplicado) {
+              statusEl.textContent = 'Seu relato recente já foi contabilizado (aguarde 15 min para enviar outro).';
+            } else {
+              const cx = data.cruzamentoRadar;
+              const horaRadar = cx?.radarFrameTs
+                ? new Date(cx.radarFrameTs).toLocaleTimeString('pt-BR', { timeZone: brasilia, hour: '2-digit', minute: '2-digit' })
+                : null;
+              const detRadar = horaRadar
+                ? ` · cruzado com radar das ${horaRadar}${cx.radarDbzLocal != null ? ` (${Math.round(cx.radarDbzLocal)} dBZ)` : ''}${cx.radarDistNucleoKm != null ? ` · núcleo a ~${Math.round(cx.radarDistNucleoKm)} km` : ''}`
+                : '';
+              const onde = bairro ? ` em ${bairro}` : '';
+              statusEl.textContent = `Obrigado! Relato registrado${onde}${detRadar}.`;
+            }
           }
         } else {
           if (statusEl) statusEl.textContent = data.error || 'Não foi possível registrar agora.';

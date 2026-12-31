@@ -322,12 +322,12 @@ export async function syncWeatherCycle(): Promise<WeatherState> {
 					: `ℹ️ Monitoramento: sem chuva relevante no radar a caminho de Ipiranga.`;
 			}
 			// Livro da dissipação: só entidades RELEVANTES (alert/watch) — monitor
-			// não interessa para medir chuva que chega. O nível unificado do ciclo e
-			// o contexto atmosférico/GOES/GLM são anexados logo abaixo.
+			// não interessa para medir chuva que chega. O timestamp segue a varredura
+			// real do radar (`cicloTs`) para alinhar exatamente com a imagem analisada.
 			for (const t of nowcast.threats) {
 				if (t.relevanceZone === "monitor") continue;
 				amostrasLivro.push({
-					medidoEm: Date.now(),
+					medidoEm: cicloTs || Date.now(),
 					lat: t.lat,
 					lon: t.lon,
 					distKm: t.distToTargetKm,
@@ -395,16 +395,31 @@ export async function syncWeatherCycle(): Promise<WeatherState> {
 
 		// ── Diagnóstico de chegada vs. dissipação/rajada (GOES-19 IR + GLM +
 		//    Sentinela a Barlavento + Histórico local Serra da Esperança) ────
+		// Economia de CPU na Vercel: só decodifica PNGs de GOES-19 IR/GLM e
+		// consulta o corredor oeste quando há atividade convectiva ou chuva
+		// relevante (tempo estável/seco = 0 ms de CPU extra).
 		try {
 			const ameacaAlvo = selecionarAmeacaDiagnostico(nowcast);
 			const agoraMs = Date.now();
+			const temAtividadeConvectiva =
+				ameacaAlvo != null ||
+				nowcast.currentMaxDbz >= 25 ||
+				(state.instabilidade?.cape ?? 0) >= 600 ||
+				weatherInfo.rainProbabilityPct >= 40;
+
 			const [goesSatelite, raiosGlm, barlavento, historicoDissipacao] =
 				await Promise.all([
-					fetchGoesCloudTopTrend(
-						ameacaAlvo ? { lat: ameacaAlvo.lat, lon: ameacaAlvo.lon } : null,
-					),
-					fetchGlmLightningTrend(),
-					fetchSentinelaBarlavento(state.soloCidades),
+					temAtividadeConvectiva
+						? fetchGoesCloudTopTrend(
+								ameacaAlvo ? { lat: ameacaAlvo.lat, lon: ameacaAlvo.lon } : null,
+							)
+						: Promise.resolve(null),
+					temAtividadeConvectiva
+						? fetchGlmLightningTrend()
+						: Promise.resolve(null),
+					temAtividadeConvectiva
+						? fetchSentinelaBarlavento(state.soloCidades)
+						: Promise.resolve(null),
 					(async () => {
 						try {
 							const [amostrasHist, relatos24h] = await Promise.all([
@@ -432,16 +447,17 @@ export async function syncWeatherCycle(): Promise<WeatherState> {
 				agoraMs,
 			});
 			for (const a of amostrasLivro) {
-				a.tendenciaRaios = raiosGlm.ok ? raiosGlm.tendenciaRaios : null;
-				a.tendenciaTopo = goesSatelite.ok ? goesSatelite.tendenciaTopo : null;
+				a.tendenciaRaios = raiosGlm?.ok ? raiosGlm.tendenciaRaios : null;
+				a.tendenciaTopo = goesSatelite?.ok ? goesSatelite.tendenciaTopo : null;
 			}
 			logger.info("Diagnóstico de tempestade calculado", {
+				ativo: temAtividadeConvectiva,
 				sustentacao: state.diagnosticoTempestade.sustentacao,
 				riscoFrenteRajada: state.diagnosticoTempestade.riscoFrenteRajada,
 				cenario: state.diagnosticoTempestade.cenario,
-				goesTopo: goesSatelite.ok ? goesSatelite.tendenciaTopo : "err",
-				glmRaios: raiosGlm.ok ? raiosGlm.tendenciaRaios : "err",
-				barlaventoAlerta: barlavento.alertaFrenteRajada,
+				goesTopo: goesSatelite?.ok ? goesSatelite.tendenciaTopo : "skip",
+				glmRaios: raiosGlm?.ok ? raiosGlm.tendenciaRaios : "skip",
+				barlaventoAlerta: barlavento?.alertaFrenteRajada ?? false,
 			});
 		} catch (err) {
 			logger.warn("Diagnóstico de tempestade falhou (auxiliar)", {

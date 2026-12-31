@@ -529,3 +529,139 @@ export function avaliarDiagnosticoTempestade(input: {
 		atualizadoEm: agoraMs,
 	};
 }
+
+export interface RelatoCruzamentoRadar {
+	radarFrameTs: number | null;
+	radarDefasagemMin: number | null;
+	radarDbzLocal: number | null;
+	radarDistNucleoKm: number | null;
+	radarTendencia: string | null;
+	radarOutflow: boolean;
+	radarCenario: string | null;
+	capeJkg: number | null;
+	shear06Kmh: number | null;
+	barlaventoAlerta: boolean;
+}
+
+function haversineRelatoKm(
+	lat1: number,
+	lon1: number,
+	lat2: number,
+	lon2: number,
+): number {
+	const R = 6371;
+	const dLat = ((lat2 - lat1) * Math.PI) / 180;
+	const dLon = ((lon2 - lon1) * Math.PI) / 180;
+	const a =
+		Math.sin(dLat / 2) ** 2 +
+		Math.cos((lat1 * Math.PI) / 180) *
+			Math.cos((lat2 * Math.PI) / 180) *
+			Math.sin(dLon / 2) ** 2;
+	return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/**
+ * Cruza o horário e a localidade aproximada (do catálogo de bairros/localidades,
+ * sem GPS) de um relato de morador com a imagem de radar já em cache.
+ * Zero decodificação extra de PNG (0 ms de CPU adicional na Vercel).
+ */
+export function cruzarRelatoComRadar(
+	state: {
+		radar?: { radar?: { past?: Array<{ time: number }> } } | null;
+		nowcast?: NowcastResult | null;
+		instabilidade?: InstabilidadeAtmosferica | null;
+		barlavento?: BarlaventoAnalysis | null;
+		diagnosticoTempestade?: StormDiagnosis | null;
+	} | null,
+	agoraMs = Date.now(),
+	ponto?: { lat?: number | null; lon?: number | null } | null,
+): RelatoCruzamentoRadar {
+	// Valida coordenada dentro da área aproximada de Ipiranga; caso contrário usa sede.
+	const latValida =
+		typeof ponto?.lat === "number" &&
+		Number.isFinite(ponto.lat) &&
+		ponto.lat >= -25.4 &&
+		ponto.lat <= -24.7;
+	const lonValida =
+		typeof ponto?.lon === "number" &&
+		Number.isFinite(ponto.lon) &&
+		ponto.lon >= -51.0 &&
+		ponto.lon <= -50.2;
+	const refLat = latValida ? (ponto!.lat as number) : -25.0244;
+	const refLon = lonValida ? (ponto!.lon as number) : -50.5847;
+
+	const nc = state?.nowcast ?? null;
+	const lastNcFrame = nc?.frames?.length
+		? nc.frames[nc.frames.length - 1]
+		: null;
+	const rawNcTime = lastNcFrame?.time ?? null;
+	const lastNcMs =
+		rawNcTime != null ? (rawNcTime < 1e12 ? rawNcTime * 1000 : rawNcTime) : null;
+	const past = state?.radar?.radar?.past ?? [];
+	const lastPastRaw = past.length ? past[past.length - 1].time : null;
+	const lastPastMs =
+		lastPastRaw != null
+			? lastPastRaw < 1e12
+				? lastPastRaw * 1000
+				: lastPastRaw
+			: null;
+	const radarFrameTs = lastNcMs ?? lastPastMs ?? null;
+	const radarDefasagemMin =
+		radarFrameTs != null
+			? Math.max(0, Math.round((agoraMs - radarFrameTs) / 60_000))
+			: null;
+
+	// Se o quadro de radar estiver muito velho (>45 min), não afirma 0 dBZ local
+	const radarFresco = radarDefasagemMin != null && radarDefasagemMin <= 45;
+	let radarDbzLocal: number | null = radarFresco ? 0 : null;
+	let radarDistNucleoKm: number | null = null;
+	let radarTendencia: string | null = null;
+	let radarOutflow = false;
+
+	if (radarFresco && lastNcFrame) {
+		for (const cell of lastNcFrame.cells ?? []) {
+			const dKm = haversineRelatoKm(refLat, refLon, cell.lat, cell.lon);
+			if (dKm <= 18 && (radarDbzLocal == null || cell.maxDbz > radarDbzLocal)) {
+				radarDbzLocal = Math.round(cell.maxDbz * 10) / 10;
+			}
+		}
+	}
+
+	if (radarFresco && nc?.threats?.length) {
+		let bestDist = Number.POSITIVE_INFINITY;
+		let bestThreat: ThreatCell | null = null;
+		for (const t of nc.threats) {
+			const dKm = haversineRelatoKm(refLat, refLon, t.lat, t.lon);
+			if (dKm < bestDist) {
+				bestDist = dKm;
+				bestThreat = t;
+			}
+		}
+		if (bestThreat && Number.isFinite(bestDist)) {
+			radarDistNucleoKm = Math.round(bestDist * 10) / 10;
+			radarTendencia =
+				bestThreat.tendencia ?? bestThreat.movement?.tendencia ?? null;
+			radarOutflow = bestThreat.movement?.sinalDissipacaoOutflow === true;
+			if (
+				bestDist <= 18 &&
+				(radarDbzLocal == null || bestThreat.maxDbz > radarDbzLocal)
+			) {
+				radarDbzLocal = Math.round(bestThreat.maxDbz * 10) / 10;
+			}
+		}
+	}
+
+	return {
+		radarFrameTs,
+		radarDefasagemMin,
+		radarDbzLocal,
+		radarDistNucleoKm,
+		radarTendencia,
+		radarOutflow,
+		radarCenario: state?.diagnosticoTempestade?.cenario ?? null,
+		capeJkg: state?.instabilidade?.cape ?? null,
+		shear06Kmh: state?.instabilidade?.shear06Kmh ?? null,
+		barlaventoAlerta: state?.barlavento?.alertaFrenteRajada === true,
+	};
+}
+

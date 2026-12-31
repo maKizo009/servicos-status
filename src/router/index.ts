@@ -707,6 +707,8 @@ export async function handleRequest(
 				const body = (await getReqJson(req)) as {
 					tipo?: string;
 					bairro?: string;
+					lat?: number | null;
+					lon?: number | null;
 					sessionId?: string;
 				};
 				const tipo = String(body?.tipo ?? "");
@@ -723,7 +725,7 @@ export async function handleRequest(
 					});
 				}
 				const bairro = String(body?.bairro ?? "")
-					.replace(/[^\p{L}\p{N}\s'-]/gu, "")
+					.replace(/[^\p{L}\p{N}\s'()-]/gu, "")
 					.trim()
 					.slice(0, 50);
 				const { createHash } = await import("node:crypto");
@@ -732,13 +734,24 @@ export async function handleRequest(
 					.update(sessionKey)
 					.digest("hex")
 					.slice(0, 24);
+				const agora = Date.now();
+				// Cruza o horário do relato + localidade escolhida (sem GPS) com o último
+				// estado de radar em cache — ZERO decodificação extra de PNG na Vercel.
+				const weatherState =
+					getCachedWeatherState() ?? (await loadWeatherState(3 * 60 * 60_000).catch(() => null));
+				const { cruzarRelatoComRadar } = await import("../convective-indices.js");
+				const cruzamentoRadar = cruzarRelatoComRadar(weatherState, agora, {
+					lat: typeof body?.lat === "number" ? body.lat : null,
+					lon: typeof body?.lon === "number" ? body.lon : null,
+				});
 				const { lerResumoRelatosTempo, salvarRelatoTempo } = await import("../db.js");
 				const res = await salvarRelatoTempo(
 					tipo as import("../db.js").TipoRelatoTempo,
 					bairro,
 					sessionHash,
+					agora,
+					cruzamentoRadar,
 				);
-				const agora = Date.now();
 				const [ultimas3h, ultimas24h] = await Promise.all([
 					lerResumoRelatosTempo(agora - 3 * 3600_000),
 					lerResumoRelatosTempo(agora - 24 * 3600_000),
@@ -748,6 +761,7 @@ export async function handleRequest(
 						status: res.duplicado ? "duplicado" : "ok",
 						saved: res.saved,
 						duplicado: res.duplicado,
+						cruzamentoRadar,
 						ultimas3h,
 						ultimas24h,
 						timestamp: agora,

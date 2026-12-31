@@ -327,30 +327,23 @@ export async function fetchCurrentWeather(): Promise<{
 		const probs = data.hourly?.precipitation_probability || [];
 		const precips = data.hourly?.precipitation || [];
 
-		const nowHour = new Date().getHours();
-		// Probabilidade de chuva da hora atual (o índice [0] do forecast é 00:00)
-		let probIndex = 0;
-		for (let i = 0; i < Math.min(times.length, 24); i++) {
-			if (new Date(times[i]).getHours() >= nowHour) {
-				probIndex = i;
-				break;
-			}
-		}
+		// Usa o horário local de Brasília devolvido pelo Open-Meteo (nunca new Date().getHours(),
+		// que na Vercel roda em UTC e deslocava a previsão horária em +3 h).
+		const horaRef =
+			horaAtual ??
+			new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 13);
+		let probIndex = times.findIndex((t) => t.slice(0, 13) >= horaRef);
+		if (probIndex < 0) probIndex = 0;
 		const rainProbabilityPct = probs[probIndex] ?? 15;
 
-		for (let i = 0; i < Math.min(times.length, 24); i++) {
-			const ptTime = new Date(times[i]);
-			if (ptTime.getHours() >= nowHour && hourlyForecast.length < 6) {
-				hourlyForecast.push({
-					time: ptTime.toLocaleTimeString("pt-BR", {
-						hour: "2-digit",
-						minute: "2-digit",
-					}),
-					tempC: Math.round(temps[i] ?? tempC),
-					rainProbabilityPct: Math.round(probs[i] ?? rainProbabilityPct),
-					precipitationMm: Number((precips[i] ?? 0).toFixed(1)),
-				});
-			}
+		for (let i = probIndex; i < times.length && hourlyForecast.length < 6; i++) {
+			const hhmm = times[i]?.slice(11, 16) || "00:00";
+			hourlyForecast.push({
+				time: hhmm,
+				tempC: Math.round(temps[i] ?? tempC),
+				rainProbabilityPct: Math.round(probs[i] ?? rainProbabilityPct),
+				precipitationMm: Number((precips[i] ?? 0).toFixed(1)),
+			});
 		}
 
 		const conditionMap: Record<number, string> = {

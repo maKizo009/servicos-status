@@ -7,6 +7,7 @@ import {
 import {
 	avaliarDiagnosticoTempestade,
 	calcularCisalhamentoVetorKmh,
+	cruzarRelatoComRadar,
 	ehCorredorOeste,
 } from "../src/convective-indices.js";
 import {
@@ -358,3 +359,152 @@ describe("sentinela a barlavento e histórico Serra da Esperança", () => {
 		expect(pub.pctOesteEnfraqueceu).toBe(100);
 	});
 });
+
+describe("cruzamento de relato de morador com horário e imagem de radar", () => {
+	const baseTs = Date.UTC(2026, 11, 31, 19, 0, 0);
+
+	const mkState = (frameTs: number) => ({
+		radar: { radar: { past: [{ time: Math.floor(frameTs / 1000) }] } },
+		nowcast: {
+			analyzedAt: frameTs + 60_000,
+			frames: [
+				{
+					time: frameTs,
+					maxDbz: 49,
+					coverage: 0.15,
+					cells: [
+						{
+							intensity: "extreme" as const,
+							pixelCount: 300,
+							maxDbz: 49.4,
+							meanDbz: 41,
+							centroidX: 100,
+							centroidY: 100,
+							lat: -25.12,
+							lon: -50.70,
+						},
+					],
+				},
+			],
+			movement: null,
+			currentMaxDbz: 49,
+			currentDominant: "extreme" as const,
+			nearestCell: null,
+			threats: [
+				{
+					intensity: "extreme" as const,
+					kind: "nucleo" as const,
+					pixelCount: 300,
+					maxDbz: 49.4,
+					meanDbz: 41,
+					centroidX: 100,
+					centroidY: 100,
+					lat: -25.12,
+					lon: -50.70,
+					distToTargetKm: 15.8,
+					relevanceZone: "alert" as const,
+					isolado: false,
+					framesVivo: 4,
+					tendencia: "enfraquecendo" as const,
+					movement: {
+						directionDeg: 90,
+						speedKmh: 38,
+						intervalMin: 10,
+						dxPx: 4,
+						dyPx: 0,
+						fromLat: -25.12,
+						fromLon: -50.8,
+						toLat: -25.12,
+						toLon: -50.7,
+						deltaDbz: -4,
+						sinalDissipacaoOutflow: true,
+						tendencia: "enfraquecendo" as const,
+					},
+					threat: {
+						bearingFromTargetDeg: 228,
+						radialKmh: -34,
+						radialFraction: -0.89,
+						approach: "approaching" as const,
+						etaMin: 28,
+					},
+				},
+			],
+		},
+		instabilidade: {
+			cape: 1120,
+			cin: 45,
+			shear06Kmh: 22,
+			validoPara: "2026-12-31T16:00",
+			fuso: "America/Sao_Paulo",
+			fonte: "Open-Meteo",
+			consultadoEm: frameTs,
+		},
+		barlavento: {
+			ok: true,
+			atualizadoEm: frameTs,
+			fonte: "Open-Meteo GFS",
+			alertaFrenteRajada: true,
+			estacoes: [],
+			maxRajadaKmh: 48,
+			maiorQuedaTemp1hC: -4.1,
+			maiorSaltoPressao1hHpa: 1.5,
+			resumo: "Rajada a oeste",
+		},
+		diagnosticoTempestade: {
+			sustentacao: "baixa" as const,
+			sustentacaoScore: 32,
+			riscoFrenteRajada: "alto" as const,
+			rajadaScore: 76,
+			cenario: "frente_de_rajada" as const,
+			resumoCurto: "Risco de ventania",
+			fatoresSustentacao: [],
+			fatoresRajada: [],
+			fatorSerraEsperanca: true,
+			atualizadoEm: frameTs,
+		},
+	});
+
+	test("cruza horário recente e coordenadas da localidade com o quadro de radar", () => {
+		const agoraMs = baseTs + 7 * 60_000;
+		const res = cruzarRelatoComRadar(mkState(baseTs), agoraMs, {
+			lat: -25.125,
+			lon: -50.695,
+		});
+		expect(res.radarFrameTs).toBe(baseTs);
+		expect(res.radarDefasagemMin).toBe(7);
+		expect(res.radarDbzLocal).toBe(49.4);
+		expect(res.radarDistNucleoKm).toBeLessThan(2);
+		expect(res.radarTendencia).toBe("enfraquecendo");
+		expect(res.radarOutflow).toBe(true);
+		expect(res.radarCenario).toBe("frente_de_rajada");
+		expect(res.capeJkg).toBe(1120);
+		expect(res.shear06Kmh).toBe(22);
+		expect(res.barlaventoAlerta).toBe(true);
+	});
+
+	test("radar defasado (>45 min) não afirma 0 dBZ local", () => {
+		const agoraMs = baseTs + 55 * 60_000;
+		const res = cruzarRelatoComRadar(mkState(baseTs), agoraMs, {
+			lat: -25.0244,
+			lon: -50.5847,
+		});
+		expect(res.radarFrameTs).toBe(baseTs);
+		expect(res.radarDefasagemMin).toBe(55);
+		expect(res.radarDbzLocal).toBeNull();
+		expect(res.radarDistNucleoKm).toBeNull();
+	});
+
+	test("coordenada fora dos limites de Ipiranga recai para a sede sem erro", () => {
+		const agoraMs = baseTs + 5 * 60_000;
+		const res = cruzarRelatoComRadar(mkState(baseTs), agoraMs, {
+			lat: 0,
+			lon: 0,
+		});
+		expect(res.radarDefasagemMin).toBe(5);
+		// Sede (-25.0244, -50.5847) fica a ~15,7 km do núcleo (-25.12, -50.70)
+		expect(res.radarDistNucleoKm).toBeGreaterThan(14);
+		expect(res.radarDistNucleoKm).toBeLessThan(18);
+		expect(res.radarDbzLocal).toBe(49.4);
+	});
+});
+

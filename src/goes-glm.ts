@@ -264,6 +264,9 @@ async function fetchRealEarthPng(
 	return { data: png.data, width: png.width, height: png.height };
 }
 
+const goesMemo = new Map<string, GoesSatelliteAnalysis>();
+const glmMemo = new Map<string, GlmLightningAnalysis>();
+
 /**
  * Busca a tendência de temperatura de topo no satélite GOES-19 Banda 13 (Clean IR)
  * sobre a coordenada do núcleo principal (ou sobre Ipiranga se não houver núcleo).
@@ -280,6 +283,9 @@ export async function fetchGoesCloudTopTrend(
 		const latest = frames[frames.length - 1];
 		const prev = escolherFrameAnterior(frames, 20, 10, 40);
 		const pos = latLonToTilePx(target.lat, target.lon, TILE_ZOOM);
+		const memoKey = `${latest.key}|${prev?.key ?? ""}|${pos.x}/${pos.y}/${pos.px}/${pos.py}`;
+		const hit = goesMemo.get(memoKey);
+		if (hit) return hit;
 
 		const [pngAtual, pngAnterior] = await Promise.all([
 			fetchRealEarthPng(GOES_IR_PRODUCT, latest.key, pos.x, pos.y, TILE_ZOOM),
@@ -307,7 +313,7 @@ export async function fetchGoesCloudTopTrend(
 				? Math.round((tempTopoEstimadaC - tempAnteriorC) * 10) / 10
 				: null;
 
-		return {
+		const out: GoesSatelliteAnalysis = {
 			ok: true,
 			fonte: "NOAA GOES-19 ABI B13 (RealEarth/SSEC)",
 			frameKey: latest.key,
@@ -323,6 +329,9 @@ export async function fetchGoesCloudTopTrend(
 			alvoLon: target.lon,
 			erro: null,
 		};
+		if (goesMemo.size > 16) goesMemo.clear();
+		goesMemo.set(memoKey, out);
+		return out;
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
 		logger.warn("GOES-19 IR trend falhou (auxiliar)", { error: msg });
@@ -358,6 +367,9 @@ export async function fetchGlmLightningTrend(): Promise<GlmLightningAnalysis> {
 		const latest = frames[frames.length - 1];
 		// GLM agrega em janelas de ~5 min: espaçamento de 15–20 min separa lotes distintos
 		const prev = escolherFrameAnterior(frames, 15, 10, 30);
+		const memoKey = `${latest.key}|${prev?.key ?? ""}`;
+		const hit = glmMemo.get(memoKey);
+		if (hit) return hit;
 
 		const corridorTiles = [
 			{ x: 45, y: 73 }, // Guarapuava / Serra da Esperança / Oeste de Ipiranga
@@ -436,7 +448,7 @@ export async function fetchGlmLightningTrend(): Promise<GlmLightningAnalysis> {
 					variacaoPct: null,
 				};
 
-		return {
+		const out: GlmLightningAnalysis = {
 			ok: true,
 			fonte: "NOAA GOES-19 GLM (RealEarth/SSEC)",
 			frameKey: latest.key,
@@ -451,6 +463,9 @@ export async function fetchGlmLightningTrend(): Promise<GlmLightningAnalysis> {
 			pixelsProximosIpiranga,
 			erro: null,
 		};
+		if (glmMemo.size > 16) glmMemo.clear();
+		glmMemo.set(memoKey, out);
+		return out;
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
 		logger.warn("GOES-19 GLM lightning falhou (auxiliar)", { error: msg });

@@ -490,13 +490,15 @@ export interface ResumoRelatosTempo {
 
 /**
  * Salva relato rápido de morador com deduplicação de 15 min por sessão/IP hash
- * (zero PII). Retorna `{ saved, duplicado }`.
+ * (zero PII) e grava o cruzamento com a imagem de radar daquele instante.
+ * Retorna `{ saved, duplicado }`.
  */
 export async function salvarRelatoTempo(
 	tipo: TipoRelatoTempo,
 	bairro: string,
 	sessionHash: string,
 	agoraMs = Date.now(),
+	cruzamento?: import("./convective-indices.js").RelatoCruzamentoRadar | null,
 ): Promise<{ saved: boolean; duplicado: boolean }> {
 	const db = await getDbClient();
 	await db.execute(`CREATE TABLE IF NOT EXISTS relatos_tempo (
@@ -504,7 +506,17 @@ export async function salvarRelatoTempo(
 		tipo TEXT NOT NULL,
 		bairro TEXT DEFAULT '',
 		session_hash TEXT NOT NULL,
-		criado_em INTEGER NOT NULL
+		criado_em INTEGER NOT NULL,
+		radar_frame_ts INTEGER,
+		radar_defasagem_min INTEGER,
+		radar_dbz_local REAL,
+		radar_dist_nucleo_km REAL,
+		radar_tendencia TEXT,
+		radar_outflow INTEGER,
+		radar_cenario TEXT,
+		cape_jkg REAL,
+		shear_06_kmh REAL,
+		barlavento_alerta INTEGER
 	)`);
 	const janelaDedup = agoraMs - 15 * 60_000;
 	const recent = await db.execute({
@@ -514,10 +526,76 @@ export async function salvarRelatoTempo(
 	if (recent.rows.length > 0) {
 		return { saved: false, duplicado: true };
 	}
-	await db.execute({
-		sql: "INSERT INTO relatos_tempo (tipo, bairro, session_hash, criado_em) VALUES (?, ?, ?, ?)",
-		args: [tipo, bairro.slice(0, 60), sessionHash, agoraMs],
-	});
+	try {
+		await db.execute({
+			sql: `INSERT INTO relatos_tempo (
+				tipo, bairro, session_hash, criado_em,
+				radar_frame_ts, radar_defasagem_min, radar_dbz_local,
+				radar_dist_nucleo_km, radar_tendencia, radar_outflow,
+				radar_cenario, cape_jkg, shear_06_kmh, barlavento_alerta
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			args: [
+				tipo,
+				bairro.slice(0, 60),
+				sessionHash,
+				agoraMs,
+				cruzamento?.radarFrameTs ?? null,
+				cruzamento?.radarDefasagemMin ?? null,
+				cruzamento?.radarDbzLocal ?? null,
+				cruzamento?.radarDistNucleoKm ?? null,
+				cruzamento?.radarTendencia ?? null,
+				cruzamento ? (cruzamento.radarOutflow ? 1 : 0) : null,
+				cruzamento?.radarCenario ?? null,
+				cruzamento?.capeJkg ?? null,
+				cruzamento?.shear06Kmh ?? null,
+				cruzamento ? (cruzamento.barlaventoAlerta ? 1 : 0) : null,
+			],
+		});
+	} catch {
+		// Migra colunas caso a tabela tenha sido criada na versão anterior
+		for (const alterSql of [
+			"ALTER TABLE relatos_tempo ADD COLUMN radar_frame_ts INTEGER",
+			"ALTER TABLE relatos_tempo ADD COLUMN radar_defasagem_min INTEGER",
+			"ALTER TABLE relatos_tempo ADD COLUMN radar_dbz_local REAL",
+			"ALTER TABLE relatos_tempo ADD COLUMN radar_dist_nucleo_km REAL",
+			"ALTER TABLE relatos_tempo ADD COLUMN radar_tendencia TEXT",
+			"ALTER TABLE relatos_tempo ADD COLUMN radar_outflow INTEGER",
+			"ALTER TABLE relatos_tempo ADD COLUMN radar_cenario TEXT",
+			"ALTER TABLE relatos_tempo ADD COLUMN cape_jkg REAL",
+			"ALTER TABLE relatos_tempo ADD COLUMN shear_06_kmh REAL",
+			"ALTER TABLE relatos_tempo ADD COLUMN barlavento_alerta INTEGER",
+		]) {
+			try {
+				await db.execute(alterSql);
+			} catch {
+				// já existe
+			}
+		}
+		await db.execute({
+			sql: `INSERT INTO relatos_tempo (
+				tipo, bairro, session_hash, criado_em,
+				radar_frame_ts, radar_defasagem_min, radar_dbz_local,
+				radar_dist_nucleo_km, radar_tendencia, radar_outflow,
+				radar_cenario, cape_jkg, shear_06_kmh, barlavento_alerta
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			args: [
+				tipo,
+				bairro.slice(0, 60),
+				sessionHash,
+				agoraMs,
+				cruzamento?.radarFrameTs ?? null,
+				cruzamento?.radarDefasagemMin ?? null,
+				cruzamento?.radarDbzLocal ?? null,
+				cruzamento?.radarDistNucleoKm ?? null,
+				cruzamento?.radarTendencia ?? null,
+				cruzamento ? (cruzamento.radarOutflow ? 1 : 0) : null,
+				cruzamento?.radarCenario ?? null,
+				cruzamento?.capeJkg ?? null,
+				cruzamento?.shear06Kmh ?? null,
+				cruzamento ? (cruzamento.barlaventoAlerta ? 1 : 0) : null,
+			],
+		});
+	}
 	return { saved: true, duplicado: false };
 }
 
